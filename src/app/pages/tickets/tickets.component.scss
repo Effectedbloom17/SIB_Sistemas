@@ -76,7 +76,7 @@
 .tk-kpi-bar {
   display: grid;
   width: 100%;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin-bottom: 0;
   background: #fff;
   border: 1px solid rgba(15, 118, 110, 0.08);
@@ -2153,10 +2153,6 @@ button.tk-kpi {
     grid-template-columns: 1fr;
   }
 
-  .tk-kpi-bar {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .tk-line,
   .tk-line-open {
     align-items: flex-start;
@@ -2180,6 +2176,10 @@ button.tk-kpi {
 
   .tk-kpi-bar {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .tk-kpi:nth-child(2n)::after {
+    display: none;
   }
 }
 
@@ -2271,7 +2271,7 @@ button.tk-kpi {
   }
 
   .tk-kpi-bar {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .tk-kpi {
@@ -2279,7 +2279,7 @@ button.tk-kpi {
     padding: 0.5rem 0.28rem 0.42rem;
   }
 
-  .tk-kpi:nth-child(3n)::after {
+  .tk-kpi:nth-child(2n)::after {
     display: none;
   }
 

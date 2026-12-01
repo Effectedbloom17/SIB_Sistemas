@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, OnDestroy, OnInit, Renderer2 } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, Renderer2 } from '@angular/core';
 import { AuthService } from 'src/app/services/auth.service';
 import { BackendServices } from 'src/app/services/backend.services';
 import { environment } from 'src/environments/environment';
@@ -23,7 +23,7 @@ interface SerieAudiograma {
   campo: CampoUmbral;
   modos: ModoGrafico[];
   color: string;
-  tipo: 'circulo' | 'x' | 'menor' | 'mayor';
+  tipo: 'circulo' | 'x' | 'triangulo';
   offset: number;
   etiqueta: string;
 }
@@ -104,8 +104,8 @@ export class AudiometriaComponent implements OnInit, OnDestroy {
   readonly series: SerieAudiograma[] = [
     { campo: 'vaOd', modos: ['combinado', 'od'], color: '#c62828', tipo: 'circulo', offset: 0, etiqueta: 'OD vía aérea' },
     { campo: 'vaOi', modos: ['combinado', 'oi'], color: '#1565c0', tipo: 'x', offset: 0, etiqueta: 'OI vía aérea' },
-    { campo: 'voOd', modos: ['combinado', 'od'], color: '#c62828', tipo: 'menor', offset: -8, etiqueta: 'OD vía ósea' },
-    { campo: 'voOi', modos: ['combinado', 'oi'], color: '#1565c0', tipo: 'mayor', offset: 8, etiqueta: 'OI vía ósea' }
+    { campo: 'voOd', modos: ['combinado', 'od'], color: '#c62828', tipo: 'triangulo', offset: -8, etiqueta: 'OD vía ósea' },
+    { campo: 'voOi', modos: ['combinado', 'oi'], color: '#1565c0', tipo: 'triangulo', offset: 8, etiqueta: 'OI vía ósea' }
   ];
   readonly nivelesDb = [-10, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
   readonly chartW = 680;
@@ -118,7 +118,6 @@ export class AudiometriaComponent implements OnInit, OnDestroy {
   vistaActual: Vista = 'empresas';
   pasoActual = 1;
   maxPasoAlcanzado = 1;
-  ayudaBinauralAbierta = false;
   guardando = false;
   descargandoExcel = false;
   generandoPdf = false;
@@ -145,6 +144,10 @@ export class AudiometriaComponent implements OnInit, OnDestroy {
 
   private mainContentEl: HTMLElement | null = null;
   private esDoctorPrincipal = false;
+
+  get puedeDescargarExcel(): boolean {
+    return this.authService.esSuperusuario();
+  }
 
   constructor(
     private authService: AuthService,
@@ -361,21 +364,6 @@ export class AudiometriaComponent implements OnInit, OnDestroy {
     return String(valor ?? '').trim().toUpperCase() === 'NO';
   }
 
-  abrirAyudaBinaural(evento: Event): void {
-    evento.preventDefault();
-    evento.stopPropagation();
-    this.ayudaBinauralAbierta = true;
-  }
-
-  cerrarAyudaBinaural(): void {
-    this.ayudaBinauralAbierta = false;
-  }
-
-  @HostListener('document:keydown.escape')
-  cerrarAyudaBinauralConEscape(): void {
-    if (this.ayudaBinauralAbierta) this.cerrarAyudaBinaural();
-  }
-
   verReporte(): void {
     if (!String(this.formulario.nombre || '').trim()) {
       Swal.fire({ icon: 'warning', title: 'Falta el nombre', text: 'Escribe el nombre para generar el reporte.', confirmButtonColor: '#0f3661' });
@@ -573,13 +561,6 @@ export class AudiometriaComponent implements OnInit, OnDestroy {
     });
   }
 
-  usarInterpretacion(): void {
-    const texto = this.interpretacion();
-    this.formulario.diagnostico = this.formulario.diagnostico
-      ? `${this.formulario.diagnostico.trim()}\n${texto}`
-      : texto;
-  }
-
   etiquetaFrecuencia(frecuencia: number): string {
     return `${frecuencia} Hz`;
   }
@@ -606,50 +587,6 @@ export class AudiometriaComponent implements OnInit, OnDestroy {
     if (valor === true || valor === 'SI' || valor === 'Sí') return 'SI';
     if (valor === 'NO' || valor === 'No') return 'NO';
     return '';
-  }
-
-  mediaLado(lado: 'Od' | 'Oi'): number | null {
-    return this.operarFrecuencias([1000, 1500, 2000, 4000], lado, (valores) => {
-      const suma = valores.reduce((total, valor) => total + valor, 0);
-      return suma / 11;
-    });
-  }
-
-  sumaDb(lado: 'Od' | 'Oi'): number | null {
-    const frecuencias = lado === 'Od'
-      ? this.frecuencias
-      : [1000, 1500, 2000, 3000, 4000];
-    return this.operarFrecuencias(frecuencias, lado, (valores) => valores.reduce((total, valor) => total + valor, 0));
-  }
-
-  porcentajeOido(lado: 'Od' | 'Oi'): number | null {
-    const suma = this.sumaDb(lado);
-    if (suma == null) return null;
-    if (suma <= 100) return 0;
-    const porcentaje = 0.375 * suma - 37.5;
-    return Math.min(100, Math.max(0, Math.round(porcentaje)));
-  }
-
-  porcentajeBinaural(): number | null {
-    const derecho = this.sumaDb('Od');
-    const izquierdo = this.sumaDb('Oi');
-    if (derecho == null || izquierdo == null) return null;
-    const mejor = Math.min(derecho, izquierdo);
-    const peor = Math.max(derecho, izquierdo);
-    return ((7 * mejor) + peor) / 8;
-  }
-
-  textoNumero(valor: number | null, decimales: number): string {
-    if (valor == null || !Number.isFinite(valor)) return '—';
-    return valor.toFixed(decimales);
-  }
-
-  interpretacion(): string {
-    return [
-      `Oído derecho: media ${this.textoNumero(this.mediaLado('Od'), 2)}, suma ${this.textoNumero(this.sumaDb('Od'), 0)} dB, ${this.textoNumero(this.porcentajeOido('Od'), 0)} %.`,
-      `Oído izquierdo: media ${this.textoNumero(this.mediaLado('Oi'), 2)}, suma ${this.textoNumero(this.sumaDb('Oi'), 0)} dB, ${this.textoNumero(this.porcentajeOido('Oi'), 0)} %.`,
-      `Porcentaje binaural ${this.textoNumero(this.porcentajeBinaural(), 1)}.`
-    ].join('\n');
   }
 
   yDb(db: number): number {
@@ -698,11 +635,8 @@ export class AudiometriaComponent implements OnInit, OnDestroy {
     return puntos;
   }
 
-  chevron(punto: { x: number; y: number }, direccion: string): string {
-    const signo = direccion === 'menor' ? -1 : 1;
-    const punta = punto.x + signo * 6;
-    const base = punto.x - signo * 4;
-    return `${base},${punto.y - 6} ${punta},${punto.y} ${base},${punto.y + 6}`;
+  triangulo(punto: { x: number; y: number }): string {
+    return `${punto.x},${punto.y - 6} ${punto.x + 5.5},${punto.y + 4} ${punto.x - 5.5},${punto.y + 4}`;
   }
 
   descargarExcelLleno(): void {
@@ -981,21 +915,6 @@ export class AudiometriaComponent implements OnInit, OnDestroy {
     const drive = url.match(/[?&]id=([^&]+)/);
     if (drive?.[1]) return `${environment.apiUrl}/firma-doctor/${drive[1]}`;
     return url;
-  }
-
-  private operarFrecuencias(
-    frecuencias: number[],
-    lado: 'Od' | 'Oi',
-    calcular: (valores: number[]) => number
-  ): number | null {
-    const valores = frecuencias.map((frecuencia) => this.valorDe(frecuencia, `va${lado}` as CampoUmbral));
-    if (valores.every((valor) => valor == null)) return null;
-    return calcular(valores.map((valor) => valor ?? 0));
-  }
-
-  private valorDe(frecuencia: number, campo: CampoUmbral): number | null {
-    const umbral = this.umbrales.find((item) => item.frecuencia === frecuencia);
-    return umbral ? this.valorNum(umbral[campo]) : null;
   }
 
   private valorNum(raw: unknown): number | null {

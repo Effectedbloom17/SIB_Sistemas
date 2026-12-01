@@ -228,7 +228,6 @@ export class TicketsComponent implements OnInit, OnDestroy {
   }
 
   get tarjetasResumen(): Array<{ titulo: string; valor: number; subtitulo: string; icono: string; color: string; gradiente: string }> {
-    const pct = (n: number) => (this.total ? Math.round((n / this.total) * 100) : 0);
     return [
       {
         titulo: 'En vista',
@@ -237,29 +236,12 @@ export class TicketsComponent implements OnInit, OnDestroy {
         icono: 'fa-eye',
         color: '#0f766e',
         gradiente: 'linear-gradient(135deg, #0f766e 0%, #2dd4bf 100%)'
-      },
-      {
-        titulo: 'Fallas',
-        valor: this.fallas,
-        subtitulo: `${pct(this.fallas)}% del total`,
-        icono: 'fa-exclamation-triangle',
-        color: '#e11d48',
-        gradiente: 'linear-gradient(135deg, #be123c 0%, #fb7185 100%)'
-      },
-      {
-        titulo: 'Sugerencias',
-        valor: this.sugerencias,
-        subtitulo: `${pct(this.sugerencias)}% del total`,
-        icono: 'fa-lightbulb',
-        color: '#d97706',
-        gradiente: 'linear-gradient(135deg, #b45309 0%, #fbbf24 100%)'
       }
     ];
   }
 
   get tarjetasFila(): Array<{ titulo: string; valor: number; subtitulo: string; icono: string; color: string; gradiente: string }> {
-    const [enVista, fallas, sugerencias] = this.tarjetasResumen;
-    return [enVista, ...this.tarjetasCarrusel, fallas, sugerencias];
+    return [...this.tarjetasResumen, ...this.tarjetasCarrusel];
   }
 
   get leyendaTipo(): Array<{ label: string; total: number; pct: number; tono: string; detalle: string }> {
