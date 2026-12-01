@@ -5740,6 +5740,8 @@ app.get('/api/usuarios', async (req, res) => {
                     GROUP_CONCAT(DISTINCT at.nombre_area ORDER BY at.nombre_area SEPARATOR ', ') as areas,
                     GROUP_CONCAT(DISTINCT at.area_id ORDER BY at.area_id) as areas_ids,
                     i.instructor_id,
+                    i.curp,
+                    i.cedula_profesional,
                     COALESCE(i.firma_url,  u.firma_url)      AS firma_url,
                     COALESCE(i.firma_drive_id, u.firma_drive_id) AS firma_drive_id,
                     u.foto_url, u.foto_drive_id
@@ -5762,7 +5764,7 @@ app.get('/api/usuarios', async (req, res) => {
              GROUP BY u.id, u.username, u.nombre, u.apellido, u.email, u.telefono,
                       u.organigrama, u.area_departamento,
                       u.activo, u.bloqueado, u.ultimo_acceso, r.nombre_rol, r.rol_id,
-                      COALESCE(u.empresa_id, e.empresa_id), e.nombre_empresa, e.logo, i.instructor_id, i.firma_url, i.firma_drive_id,
+                      COALESCE(u.empresa_id, e.empresa_id), e.nombre_empresa, e.logo, i.instructor_id, i.curp, i.cedula_profesional, i.firma_url, i.firma_drive_id,
                       e.servicio_proteccion_civil, e.colaborador,
                       u.firma_url, u.firma_drive_id, u.foto_url, u.foto_drive_id, u.roles_adicionales
              ${orderBy}`
@@ -6098,6 +6100,63 @@ app.put('/api/usuarios/:id', uploadFirmaDoctor.fields([{ name: 'firma', maxCount
                         [areaValues]
                     );
                 }
+            }
+        }
+
+        const esDoctor = rolesEfectivos.includes('doctor');
+        const curpEnviado = req.body.curp;
+        const cedulaEnviada = req.body.cedula_medica !== undefined
+            ? req.body.cedula_medica
+            : req.body.cedula_profesional;
+
+        if ((esInstructor && curpEnviado !== undefined) || (esDoctor && cedulaEnviada !== undefined)) {
+            let instructorIdDatos = await buscarInstructorIdPorUsuario(conn, id, null);
+            if (!instructorIdDatos) {
+                const [instResult] = await conn.query(
+                    `INSERT INTO instructor (nombre, apellido_paterno, email, telefono, activo, usuario_id, created_at)
+                     VALUES (?, ?, ?, ?, TRUE, ?, NOW())`,
+                    [
+                        nombre || usuarioActual.nombre,
+                        apellidos || usuarioActual.apellido || '',
+                        emailValue || usuarioActual.email || '',
+                        telefono || usuarioActual.telefono || '',
+                        id
+                    ]
+                );
+                instructorIdDatos = instResult.insertId;
+                await conn.query('UPDATE usuario SET instructor_id = ? WHERE id = ?', [instructorIdDatos, id]);
+            }
+
+            if (esInstructor && curpEnviado !== undefined) {
+                const curp = String(curpEnviado || '').trim().toUpperCase();
+                if (curp && curp.length !== 18) {
+                    await conn.rollback();
+                    conn.release();
+                    return res.status(400).json({
+                        success: false,
+                        message: 'El CURP debe tener exactamente 18 caracteres'
+                    });
+                }
+                await conn.query(
+                    'UPDATE instructor SET curp = ? WHERE instructor_id = ?',
+                    [curp || null, instructorIdDatos]
+                );
+            }
+
+            if (esDoctor && cedulaEnviada !== undefined) {
+                const cedula = String(cedulaEnviada || '').trim();
+                if (!/^[0-9]{7,8}$/.test(cedula)) {
+                    await conn.rollback();
+                    conn.release();
+                    return res.status(400).json({
+                        success: false,
+                        message: 'La cédula médica debe tener 7 u 8 dígitos numéricos'
+                    });
+                }
+                await conn.query(
+                    'UPDATE instructor SET cedula_profesional = ? WHERE instructor_id = ?',
+                    [cedula, instructorIdDatos]
+                );
             }
         }
 

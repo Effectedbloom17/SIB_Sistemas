@@ -434,7 +434,7 @@
 
           <div *ngIf="pasoActual === 5">
             <h4 class="seccion-titulo">4. Evaluación de audiometría</h4>
-            <p class="text-muted">Umbrales en dB HL. La frecuencia va a la izquierda y se anota en hertz. La vía ósea se registra de 250 Hz a 4000 Hz. El gráfico de esta pantalla reúne ambos oídos.</p>
+            <p class="text-muted">Umbrales en dB HL. La frecuencia va a la izquierda y se anota en hertz. El gráfico de esta pantalla reúne ambos oídos.</p>
             <div class="form-row">
               <div class="form-group col-md-6">
                 <label>Otoscopia oído derecho</label>
@@ -452,8 +452,6 @@
                     <th>Frecuencia</th>
                     <th>Vía aérea OD</th>
                     <th>Vía aérea OI</th>
-                    <th>Vía ósea OD</th>
-                    <th>Vía ósea OI</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -461,41 +459,6 @@
                     <th>{{ etiquetaFrecuencia(u.frecuencia) }}</th>
                     <td><input type="number" min="-10" max="120" step="5" [(ngModel)]="u.vaOd"></td>
                     <td><input type="number" min="-10" max="120" step="5" [(ngModel)]="u.vaOi"></td>
-                    <td><input type="number" min="-10" max="120" step="5" [(ngModel)]="u.voOd" [disabled]="!esOsea(u.frecuencia)"></td>
-                    <td><input type="number" min="-10" max="120" step="5" [(ngModel)]="u.voOi" [disabled]="!esOsea(u.frecuencia)"></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div class="valoracion-wrap mb-4">
-              <table class="valoracion-tabla">
-                <thead>
-                  <tr>
-                    <th>Apartado</th>
-                    <th>Oído derecho</th>
-                    <th>Oído izquierdo</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <th>Suma en dB de niveles</th>
-                    <td>{{ textoNumero(sumaDb('Od'), 0) }}</td>
-                    <td>{{ textoNumero(sumaDb('Oi'), 0) }}</td>
-                  </tr>
-                  <tr>
-                    <th>
-                      <span class="valoracion-etiqueta">
-                        % Pérdida SNDA binaural
-                        <button type="button" class="formula-ayuda-btn no-print"
-                          (click)="abrirAyudaBinaural($event)"
-                          aria-label="Ver cómo se calcula la pérdida SNDA binaural"
-                          title="Ver la fórmula">
-                          <span class="formula-ayuda-btn__simbolo" aria-hidden="true">𝑓𝑥</span>
-                        </button>
-                      </span>
-                    </th>
-                    <td colspan="2">{{ textoNumero(porcentajeBinaural(), 1) }}</td>
                   </tr>
                 </tbody>
               </table>
@@ -507,13 +470,6 @@
 
           <div *ngIf="pasoActual === 6">
             <h4 class="seccion-titulo">5. Diagnóstico</h4>
-            <div class="interpretacion-card mb-3">
-              <div class="d-flex justify-content-between align-items-start">
-                <strong>Interpretación automática</strong>
-                <button type="button" class="btn btn-sm btn-outline-success" (click)="usarInterpretacion()">Copiar al diagnóstico</button>
-              </div>
-              <pre class="interpretacion-texto mb-0">{{ interpretacion() }}</pre>
-            </div>
             <div class="form-group">
               <label>Diagnóstico</label>
               <textarea class="form-control" rows="4" [(ngModel)]="formulario.diagnostico"></textarea>
@@ -546,7 +502,7 @@
         <div class="preview-controls no-print">
           <div class="preview-actions">
             <button *ngIf="editandoId" type="button" class="btn btn-outline-dark btn-sm" (click)="editarRegistro(editandoId)">Editar</button>
-            <button type="button" class="btn btn-outline-success btn-sm" (click)="descargarExcelLleno()" [disabled]="descargandoExcel">
+            <button *ngIf="puedeDescargarExcel" type="button" class="btn btn-outline-success btn-sm" (click)="descargarExcelLleno()" [disabled]="descargandoExcel">
               {{ descargandoExcel ? 'Descargando...' : 'Excel' }}
             </button>
             <button type="button" class="btn btn-outline-primary btn-sm" (click)="descargarPDF()" [disabled]="generandoPdf">PDF</button>
@@ -683,9 +639,6 @@
           <table class="hc-table hc-preguntas hc-diagnostico" [style.font-size.px]="12">
             <tr><td colspan="12" class="hc-section-header" [style.font-size.px]="12">6. Diagnóstico</td></tr>
             <tr>
-              <td colspan="12" class="hc-cell hc-multiline hc-izq" [style.font-size.px]="12"><strong>INTERPRETACIÓN AUTOMÁTICA:</strong><br>{{ interpretacion() }}</td>
-            </tr>
-            <tr>
               <td colspan="12" class="hc-cell hc-multiline hc-izq" [style.font-size.px]="12"><strong>DIAGNÓSTICO:</strong> {{ formulario.diagnostico }}</td>
             </tr>
             <tr>
@@ -735,7 +688,7 @@
                   <td>{{ registro.tipo_audiometria }}</td>
                   <td>{{ registro.ocupacion }}</td>
                   <td class="text-right text-nowrap">
-                    <a *ngIf="registro.drive_url" class="btn btn-sm btn-outline-success mr-2" [href]="registro.drive_url" target="_blank" rel="noopener">Excel</a>
+                    <a *ngIf="puedeDescargarExcel && registro.drive_url" class="btn btn-sm btn-outline-success mr-2" [href]="registro.drive_url" target="_blank" rel="noopener">Excel</a>
                     <button type="button" class="btn btn-sm btn-success" (click)="abrirRegistro(registro.id)">Ver reporte</button>
                   </td>
                 </tr>
@@ -745,36 +698,6 @@
         </div>
       </div>
 
-    </div>
-  </div>
-</div>
-
-<div class="formula-ayuda-backdrop no-print" *ngIf="ayudaBinauralAbierta" (click)="cerrarAyudaBinaural()" (keydown.escape)="cerrarAyudaBinaural()">
-  <div class="formula-ayuda" role="dialog" aria-modal="true" aria-labelledby="ayudaBinauralTitulo" (click)="$event.stopPropagation()">
-    <header class="formula-ayuda__head">
-      <div>
-        <span class="formula-ayuda__badge">Fórmula</span>
-        <h3 id="ayudaBinauralTitulo" class="formula-ayuda__title">% Pérdida SNDA binaural</h3>
-        <p class="formula-ayuda__lead">Este número sale de las dos sumas en dB de la fila de arriba. No se convierten a porcentaje.</p>
-      </div>
-      <button type="button" class="formula-ayuda__close" (click)="cerrarAyudaBinaural()" aria-label="Cerrar">
-        <i class="fas fa-times" aria-hidden="true"></i>
-      </button>
-    </header>
-    <div class="formula-ayuda__body">
-      <p class="formula-ayuda__ecuacion">
-        <span class="formula-ayuda__ecuacion-nombre">Pérdida binaural</span>
-        <span class="formula-ayuda__ecuacion-igual">=</span>
-        <span class="formula-ayuda__fraccion">
-          <span>(7 × suma del mejor oído) + (suma del peor oído)</span>
-          <span>8</span>
-        </span>
-      </p>
-      <ul class="formula-ayuda__pasos">
-        <li>El mejor oído es la suma más baja. El peor oído es la suma más alta.</li>
-        <li>Se multiplica la suma del mejor oído por 7, se le suma la del peor y el total se divide entre 8.</li>
-        <li>El resultado se muestra con un decimal.</li>
-      </ul>
     </div>
   </div>
 </div>
@@ -802,7 +725,7 @@
               <line [attr.x1]="punto.x - 5" [attr.y1]="punto.y - 5" [attr.x2]="punto.x + 5" [attr.y2]="punto.y + 5"></line>
               <line [attr.x1]="punto.x - 5" [attr.y1]="punto.y + 5" [attr.x2]="punto.x + 5" [attr.y2]="punto.y - 5"></line>
             </g>
-            <polyline *ngIf="serie.tipo === 'menor' || serie.tipo === 'mayor'" [attr.points]="chevron(punto, serie.tipo)" fill="none" [attr.stroke]="serie.color" stroke-width="1.7"></polyline>
+            <polygon *ngIf="serie.tipo === 'triangulo'" [attr.points]="triangulo(punto)" fill="#fff" [attr.stroke]="serie.color" stroke-width="1.7" stroke-linejoin="round"></polygon>
           </ng-container>
         </ng-container>
       </ng-container>
@@ -811,7 +734,15 @@
       <span class="leyenda-titulo">{{ titulo }}</span>
       <span *ngFor="let serie of series">
         <span *ngIf="serieVisible(serie, modo)" class="leyenda-item">
-          <i [style.background]="serie.color"></i>{{ serie.etiqueta }}
+          <svg class="leyenda-simbolo" viewBox="0 0 16 16" aria-hidden="true">
+            <circle *ngIf="serie.tipo === 'circulo'" cx="8" cy="8" r="5" fill="#fff" [attr.stroke]="serie.color" stroke-width="1.7"></circle>
+            <g *ngIf="serie.tipo === 'x'" [attr.stroke]="serie.color" stroke-width="1.7">
+              <line x1="3" y1="3" x2="13" y2="13"></line>
+              <line x1="3" y1="13" x2="13" y2="3"></line>
+            </g>
+            <polygon *ngIf="serie.tipo === 'triangulo'" points="8,2.5 13.5,13.5 2.5,13.5" fill="#fff" [attr.stroke]="serie.color" stroke-width="1.7" stroke-linejoin="round"></polygon>
+          </svg>
+          {{ serie.etiqueta }}
         </span>
       </span>
     </div>

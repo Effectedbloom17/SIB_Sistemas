@@ -3200,6 +3200,24 @@ export class GestionUsuariosComponent implements OnInit {
                 </div>
               </div>
             </div>
+            ${!esUsuarioEmpresa ? `
+            <div class="eu-row${rolesUsuario.includes('instructor') && rolesUsuario.includes('doctor') ? '' : ' eu-row-single'}" id="identificacion-row-edit" style="${rolesUsuario.includes('instructor') || rolesUsuario.includes('doctor') ? '' : 'display:none;'}">
+              <div class="eu-field" id="curp-container-edit" style="display:${rolesUsuario.includes('instructor') ? 'block' : 'none'};">
+                <label><i class="fas fa-id-card"></i> CURP <span style="font-size:0.62rem;color:#768D6B;">(Instructor)</span></label>
+                <div class="eu-input-wrap">
+                  <i class="eu-input-icon fas fa-id-card"></i>
+                  <input id="swal-curp-edit" type="text" value="${escAttr(usuario.curp || '')}" placeholder="18 caracteres" maxlength="18" autocomplete="off" style="text-transform: uppercase;">
+                </div>
+              </div>
+              <div class="eu-field" id="cedula-container-edit" style="display:${rolesUsuario.includes('doctor') ? 'block' : 'none'};">
+                <label><i class="fas fa-user-md"></i> Cédula médica <em>*</em> <span style="font-size:0.62rem;color:#768D6B;">(7-8 dígitos)</span></label>
+                <div class="eu-input-wrap">
+                  <i class="eu-input-icon fas fa-user-md"></i>
+                  <input id="swal-cedula-edit" type="text" value="${escAttr(usuario.cedula_profesional || '')}" placeholder="Ej: 1234567" maxlength="8" autocomplete="off">
+                </div>
+              </div>
+            </div>
+            ` : ''}
             ${esUsuarioEmpresa ? `
             <div class="eu-row eu-row-single">
               <div class="eu-field">
@@ -3472,19 +3490,36 @@ export class GestionUsuariosComponent implements OnInit {
         // ── Firma obligatoria solo para instructor y doctor ──
         const toggleByRolesEdit = () => {
           const roles = esUsuarioEmpresa ? [] : getSelectedRolesEdit();
+          const tieneInstructor = roles.includes('instructor');
+          const tieneDoctor = roles.includes('doctor');
           const firmaObligatoria = this.requiereFirmaObligatoria(roles);
           const reqMark = document.getElementById('firma-edit-required');
           const firmaHint = document.getElementById('firma-edit-hint');
+          const identificacionRow = document.getElementById('identificacion-row-edit');
+          const curpContainer = document.getElementById('curp-container-edit');
+          const cedulaContainer = document.getElementById('cedula-container-edit');
           if (reqMark) reqMark.style.display = firmaObligatoria ? 'inline' : 'none';
           if (firmaHint) firmaHint.textContent = firmaObligatoria && !usuario.firma_drive_id
             ? 'Obligatoria para Instructor y Doctor'
             : 'Opcional';
+          if (curpContainer) curpContainer.style.display = tieneInstructor ? 'block' : 'none';
+          if (cedulaContainer) cedulaContainer.style.display = tieneDoctor ? 'block' : 'none';
+          if (identificacionRow) {
+            identificacionRow.style.display = (tieneInstructor || tieneDoctor) ? '' : 'none';
+            identificacionRow.classList.toggle('eu-row-single', !(tieneInstructor && tieneDoctor));
+          }
         };
 
         document.getElementById('eu-edit-close')?.addEventListener('click', () => Swal.close());
         if (!esUsuarioEmpresa) {
           this.bindOrganigramaCombobox();
           this.bindAreaDepartamentoCombobox();
+          const cedulaInputEdit = document.getElementById('swal-cedula-edit') as HTMLInputElement | null;
+          if (cedulaInputEdit) {
+            cedulaInputEdit.addEventListener('input', () => {
+              cedulaInputEdit.value = cedulaInputEdit.value.replace(/[^0-9]/g, '');
+            });
+          }
         }
 
         // ── Configurar checkboxes de roles ──
@@ -3867,6 +3902,13 @@ export class GestionUsuariosComponent implements OnInit {
           rolesAdicionales = selectedRolNombres.slice(1).join(',');
         }
         const esInstructorSel = selectedRolNombres.includes('instructor');
+        const esDoctorSel = selectedRolNombres.includes('doctor');
+        const curpEdit = !esUsuarioEmpresa
+          ? (document.getElementById('swal-curp-edit') as HTMLInputElement | null)?.value
+          : undefined;
+        const cedulaEdit = !esUsuarioEmpresa
+          ? (document.getElementById('swal-cedula-edit') as HTMLInputElement | null)?.value
+          : undefined;
 
         // Para instructores, asignar todas las áreas temáticas por defecto
         let areas_ids: number[] = [];
@@ -3926,6 +3968,20 @@ export class GestionUsuariosComponent implements OnInit {
         if (!esUsuarioEmpresa && this.requiereFirmaObligatoria(selectedRolNombres) && !usuario.firma_drive_id && !firmaFile) {
           Swal.showValidationMessage('La firma digital es obligatoria para Instructor y Doctor');
           return false;
+        }
+        if (esDoctorSel) {
+          const cedula = String(cedulaEdit || '').trim();
+          if (!/^[0-9]{7,8}$/.test(cedula)) {
+            Swal.showValidationMessage('La cédula médica debe tener 7 u 8 dígitos numéricos');
+            return false;
+          }
+        }
+        if (esInstructorSel) {
+          const curp = String(curpEdit || '').trim();
+          if (curp && curp.length !== 18) {
+            Swal.showValidationMessage('El CURP debe tener exactamente 18 caracteres');
+            return false;
+          }
         }
         if (password && password.length < 8) {
           Swal.showValidationMessage('La contraseña debe tener mínimo 8 caracteres');
@@ -4010,7 +4066,11 @@ export class GestionUsuariosComponent implements OnInit {
             ? empresaColaboradorPadre
             : '';
         }
-        if (esInstructorSel) datos.areas = areas_ids;
+        if (esInstructorSel) {
+          datos.areas = areas_ids;
+          datos.curp = String(curpEdit || '').trim().toUpperCase();
+        }
+        if (esDoctorSel) datos.cedula_medica = String(cedulaEdit || '').trim();
         if (firmaFile) datos.firmaFile = firmaFile;
         if (fotoFile)  datos.fotoFile  = fotoFile;
         if (logoFile)  datos.logoFile  = logoFile;
@@ -4108,6 +4168,12 @@ export class GestionUsuariosComponent implements OnInit {
       }
       if (datosSinPassword.areas !== undefined) {
         formData.append('areas', JSON.stringify(datosSinPassword.areas));
+      }
+      if (datosSinPassword.curp !== undefined) {
+        formData.append('curp', datosSinPassword.curp || '');
+      }
+      if (datosSinPassword.cedula_medica !== undefined) {
+        formData.append('cedula_medica', datosSinPassword.cedula_medica || '');
       }
       if (datosSinPassword.servicio_proteccion_civil !== undefined) {
         formData.append('servicio_proteccion_civil', String(datosSinPassword.servicio_proteccion_civil));
