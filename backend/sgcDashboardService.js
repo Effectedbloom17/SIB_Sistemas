@@ -2,7 +2,7 @@
  * SGC · Dashboard de Calidad — agrega los indicadores del Cuadro de mando.
  *
  * Indicadores del panel:
- *   1. Eficacia de la capacitación — tasa de aprobación y calificación promedio
+ *   1. Índice de Aprobación de la capacitación — tasa de aprobación y calificación promedio
  *      (inscripciones evaluadas en cursos del año).
  *   2. Satisfacción del cliente — encuesta SGC-F-26 en Google Forms (en vivo).
  *   3. Quejas del cliente — registro manual en biznaga_sgc (sgc_queja_cliente).
@@ -1020,7 +1020,7 @@ function esAprobadoPorCalificacion(row) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Eficacia de la capacitación (inscripciones evaluadas del año)
+// 1. Índice de Aprobación de la capacitación (inscripciones evaluadas del año)
 // ---------------------------------------------------------------------------
 
 async function obtenerEficaciaCapacitacion(pool, anio) {
@@ -1105,7 +1105,7 @@ async function obtenerEficaciaCapacitacion(pool, anio) {
 }
 
 // ---------------------------------------------------------------------------
-// 1b. Eficacia de la capacitación — formato ATH-F-08 (matriz A/NA)
+// 1b. Índice de Aprobación de la capacitación — formato ATH-F-08 (matriz A/NA)
 // ---------------------------------------------------------------------------
 
 function anioDeFechaIso(fecha) {
@@ -1119,7 +1119,7 @@ function mesDeFechaIso(fecha) {
 }
 
 /**
- * Calcula el indicador «Eficacia de la capacitación» a partir del formato
+ * Calcula el indicador «Índice de Aprobación de la capacitación» a partir del formato
  * ATH-F-08: cada celda A/NA de la matriz colaborador × curso cuenta como
  * una evaluación (A = aprobada). Los cursos se agrupan por mes de su fecha.
  */

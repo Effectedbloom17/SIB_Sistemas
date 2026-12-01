@@ -258,8 +258,8 @@ export const SGC_CAPITULOS_CATALOG: Record<string, CapituloFormatoConfig> = {
       },
       {
         codigo: 'ATH-F-08',
-        titulo: 'Eficacia de la capacitación',
-        nombre: 'ATH-F-08 Eficacia de la capacitación',
+        titulo: 'Índice de Aprobación de la capacitación',
+        nombre: 'ATH-F-08 Índice de Aprobación de la capacitación',
         icono: 'excel',
         driveFileId: '1-tq5eEeFmUPk8cJXOmPEXpycthXTXwe6kwK_-M-7kww',
         previewSlug: 'ath-f-08',

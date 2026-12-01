@@ -172,7 +172,7 @@ export const SGC_F01_CATALOGO_BASE: SgcF01DocumentoCatalogo[] = [
   d('ATH', 'Interno', 'Formato', 'ATH-F-05', '00', '', 'Contrato laboral', 'Gerente de Admón y Talento Humano'),
   d('ATH', 'Interno', 'Formato', 'ATH-F-06', '00', '2025-01-28', 'DNC', 'Gerente de Admón y Talento Humano'),
   d('ATH', 'Interno', 'Formato', 'ATH-F-07', '00', '2025-01-28', 'Programa de capacitación', 'Gerente de Admón y Talento Humano'),
-  d('ATH', 'Interno', 'Formato', 'ATH-F-08', '00', '2026-01-26', 'Eficacia de la capacitación', 'Gerente de Admón y Talento Humano'),
+  d('ATH', 'Interno', 'Formato', 'ATH-F-08', '00', '2026-01-26', 'Índice de Aprobación de la capacitación', 'Gerente de Admón y Talento Humano'),
   d('ATH', 'Interno', 'Formato', 'ATH-F-09', '01', '2025-08-25', 'Cotización', 'Gerente de Admón y Talento Humano'),
   d('ATH', 'Interno', 'Formato', 'ATH-F-10', '00', '', 'Contrato de prueba', 'Gerente de Admón y Talento Humano'),
   d('ATH', 'Interno', 'Formato', 'ATH-F-11', '00', '2026-03-04', 'Evaluación de desempeño', 'Gerente de Admón y Talento Humano'),

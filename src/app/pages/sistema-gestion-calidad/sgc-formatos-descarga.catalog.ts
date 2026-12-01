@@ -158,7 +158,7 @@ export const SGC_FORMATOS_DESCARGA_CATALOG: SgcFormatoDescarga[] = [
   fmt('ATH-F-04', 'Lista de documentos para contratación', '1yrGUQFlOonYKJ21V2CjTQhXEQxRy-Yxv', 'capitulo-7', 'ATH-F-04 Lista de documentos para contratación.xlsx'),
   fmt('ATH-F-06', 'DNC', '1HkeOY3KAPzrM6rJY_HziRjZ_TelTD-qg', 'capitulo-7', 'ATH-F-06 DNC.xlsx'),
   fmt('ATH-F-07', 'Programa de Capacitación', '1NTWlYRx86ZJNjpHl5Q1zHGMVFTv_bIFh', 'capitulo-7', 'ATH-F-07 Programa de Capacitación.doc'),
-  fmt('ATH-F-08', 'Eficacia de la capacitación', '1hfLrMhj-8A3mK3NvDuuBMS8i3uJIRWXL', 'capitulo-7', 'ATH-F-08 Eficacia de la capacitación.xlsx'),
+  fmt('ATH-F-08', 'Índice de Aprobación de la capacitación', '1hfLrMhj-8A3mK3NvDuuBMS8i3uJIRWXL', 'capitulo-7', 'ATH-F-08 Eficacia de la capacitación.xlsx'),
   fmt('ATH-F-11', 'Evaluación de desempeño', '1f1bqkxu-Nzci72CGN1-j1vPX1xwWbJR9', 'capitulo-7', 'ATH-F-11 Evaluación de desempeño.docx'),
   fmt('ATH-F-13', 'Solicitud de vacaciones', '1jHJjnwgnv6FW7pH-gpxS5N1qQPyOe7PM', 'capitulo-7', 'ATH-F-13 Solicitud de vacaciones.docx'),
   fmt('ATH-F-14', 'Control de vacaciones', '1mFSPTBphwJaWHzoFnp5-9JZ2YaLhbqgM', 'capitulo-7', 'ATH-F-14 Control de vacaciones.xlsx'),

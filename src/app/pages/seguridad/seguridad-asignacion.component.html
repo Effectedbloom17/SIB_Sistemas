@@ -536,6 +536,7 @@
         <span><b>{{ totalPuntosMarcados() }}</b> puntos</span>
         <span><b>{{ totalCapitulosMarcados() }}</b> capítulos</span>
         <span class="is-warn" *ngIf="normasSinResponsable()"><b>{{ normasSinResponsable() }}</b> sin responsable</span>
+        <span class="is-warn" *ngIf="normasSinPuntos()" title="Se pueden completar después"><b>{{ normasSinPuntos() }}</b> sin puntos</span>
       </div>
 
       <div class="resumen-grid">
