@@ -3021,6 +3021,15 @@ export class BackendServices {
         });
     }
 
+    /** Guarda normativas + responsables en BD (seg_asignacion), sin exigir puntos. */
+    guardarAsignacionSeguridad(empresaId: number, payload: unknown, anio?: number): Observable<any> {
+        return this.httpClient.post(`${this.baseUrl}/seguridad/asignacion/guardar`, {
+            empresa_id: empresaId,
+            payload,
+            anio
+        });
+    }
+
     listarPuntosSeguridadAsignacion(normativaId: number): Observable<any> {
         return this.httpClient.get(`${this.baseUrl}/seguridad/asignacion/puntos/${normativaId}`);
     }
@@ -3043,8 +3052,9 @@ export class BackendServices {
         return this.httpClient.get(`${this.baseUrl}/seguridad/asignacion`);
     }
 
-    listarEmpresasGestionSeguridad(): Observable<any> {
-        return this.httpClient.get(`${this.baseUrl}/seguridad/asignacion/empresas`);
+    listarEmpresasGestionSeguridad(paraSeleccionPuntos = false): Observable<any> {
+        const q = paraSeleccionPuntos ? '?para=seleccion-puntos' : '';
+        return this.httpClient.get(`${this.baseUrl}/seguridad/asignacion/empresas${q}`);
     }
 
     obtenerEmpresaGestionSeguridad(empresaId: number, categoriaId?: string | null): Observable<any> {
@@ -3072,6 +3082,23 @@ export class BackendServices {
         return this.httpClient.put(
             `${this.baseUrl}/seguridad/asignacion/${asignacionId}/puntos/${requisitoId}`,
             datos
+        );
+    }
+
+    listarLiguesPuntoSeguridad(asignacionId: number, requisitoId: number): Observable<any> {
+        return this.httpClient.get(
+            `${this.baseUrl}/seguridad/asignacion/${asignacionId}/puntos/${requisitoId}/ligues`
+        );
+    }
+
+    guardarLiguesPuntoSeguridad(
+        asignacionId: number,
+        requisitoId: number,
+        destinoRequisitoIds: number[]
+    ): Observable<any> {
+        return this.httpClient.put(
+            `${this.baseUrl}/seguridad/asignacion/${asignacionId}/puntos/${requisitoId}/ligues`,
+            { destino_requisito_ids: destinoRequisitoIds || [] }
         );
     }
 
@@ -4494,6 +4521,7 @@ export class BackendServices {
         responsableUsuarioIds?: number[];
         fechaInicio?: string;
         fechaCompromiso?: string;
+        duracionEstimada?: string;
         entregables?: string;
         observaciones?: string;
         prioridad?: string;
@@ -4517,6 +4545,7 @@ export class BackendServices {
         responsableUsuarioIds?: number[];
         fechaInicio?: string;
         fechaCompromiso?: string;
+        duracionEstimada?: string;
         entregables?: string;
         observaciones?: string;
         prioridad?: string;

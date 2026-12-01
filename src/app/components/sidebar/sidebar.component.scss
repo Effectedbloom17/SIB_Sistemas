@@ -125,6 +125,101 @@
   }
 }
 
+// Buscador del menú
+.sidebar-search {
+  flex-shrink: 0;
+  padding: 0 0.75rem 0.85rem;
+}
+
+.sidebar-search__field {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid rgba(56, 81, 47, 0.14);
+  border-radius: 0.7rem;
+  background: #f4f6f4;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+
+  &:focus-within {
+    background: #fff;
+    border-color: rgba(56, 81, 47, 0.45);
+    box-shadow: 0 0 0 3px rgba(56, 81, 47, 0.12);
+  }
+}
+
+.sidebar-search__icon {
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  color: #8a9686;
+}
+
+.sidebar-search__input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #2f3b33;
+  font-size: 0.86rem;
+  font-weight: 500;
+  line-height: 1.2;
+
+  &::placeholder {
+    color: #9aa3a0;
+    font-weight: 450;
+  }
+
+  // Quitar el clear nativo de type=search (usamos el nuestro)
+  &::-webkit-search-decoration,
+  &::-webkit-search-cancel-button,
+  &::-webkit-search-results-button,
+  &::-webkit-search-results-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+}
+
+.sidebar-search__clear {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(56, 81, 47, 0.12);
+  color: #38512F;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+
+  i {
+    font-size: 0.65rem;
+  }
+
+  &:hover {
+    background: rgba(56, 81, 47, 0.22);
+  }
+
+  &:active {
+    transform: scale(0.92);
+  }
+}
+
+.sidebar-search-empty {
+  margin: 0 0.75rem 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.6rem;
+  background: rgba(56, 81, 47, 0.06);
+  color: #6b7568;
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
 // Navegación
 .sidebar-nav {
   flex: 1;
@@ -158,8 +253,7 @@
     border-radius: 0.6rem;
     cursor: pointer;
     text-align: left;
-    opacity: 0;
-    animation: fadeSlideIn 0.4s ease forwards;
+    opacity: 1;
     transition: background-color 0.25s ease;
 
     &:hover,
@@ -223,14 +317,32 @@
 
   .nav-item {
     margin-bottom: 0.35rem;
-    opacity: 0;
-    animation: fadeSlideIn 0.4s ease forwards;
-    
-    // Animación escalonada para cada item
-    @for $i from 1 through 10 {
-      &:nth-child(#{$i}) {
-        animation-delay: #{$i * 0.06}s;
+    opacity: 1;
+  }
+
+  // Entrada una sola vez al montar; no se repite al buscar ni al cambiar de apartado
+  &.sidebar-nav--entrance:not(.sidebar-nav--filtering) {
+    .sidebar-section-header,
+    .sidebar-section-items .nav-item,
+    > .nav > .nav-item {
+      animation: fadeSlideIn 0.35s ease both;
+    }
+
+    .sidebar-section-items .nav-item,
+    > .nav > .nav-item {
+      @for $i from 1 through 12 {
+        &:nth-child(#{$i}) {
+          animation-delay: #{($i - 1) * 0.04}s;
+        }
       }
+    }
+  }
+
+  &.sidebar-nav--filtering {
+    .sidebar-section-header,
+    .nav-item {
+      animation: none !important;
+      opacity: 1;
     }
   }
   
@@ -607,6 +719,7 @@
 }
 
 // SEGURIDAD — tonos carmesí / rojo
+// SEGURIDAD · catálogo de normativas — crimson
 .nav-link.seguridad-normativas-link {
   &:hover:not(.active) {
     background: linear-gradient(135deg, rgba(127, 29, 29, 0.12) 0%, rgba(185, 28, 28, 0.18) 100%) !important;
@@ -642,6 +755,35 @@
       color: #fff !important;
       font-weight: 600;
     }
+
+    &:hover {
+      background: linear-gradient(135deg, #991b1b 0%, #dc2626 100%) !important;
+      transform: translateX(3px);
+    }
+  }
+}
+
+// SEGURIDAD · Selección / Asignación y Gestión — mismo crimson Seguridad
+.nav-link.seguridad-asignacion-link,
+.nav-link.seguridad-gestion-link {
+  &:hover:not(.active) {
+    background: linear-gradient(135deg, rgba(127, 29, 29, 0.12) 0%, rgba(185, 28, 28, 0.18) 100%) !important;
+    color: #991b1b !important;
+    transform: translateX(5px);
+    box-shadow: 0 2px 8px rgba(127, 29, 29, 0.15) !important;
+
+    i, .nav-link-text { color: #991b1b !important; }
+    i { transform: scale(1.15); }
+  }
+
+  &.active {
+    background: linear-gradient(135deg, #7f1d1d 0%, #b91c1c 55%, #dc2626 100%) !important;
+    color: #fff !important;
+    box-shadow: 0 4px 15px rgba(127, 29, 29, 0.35) !important;
+
+    &::after { background: #fff !important; }
+    i, .nav-link-text { color: #fff !important; }
+    .nav-link-text { font-weight: 600; }
 
     &:hover {
       background: linear-gradient(135deg, #991b1b 0%, #dc2626 100%) !important;

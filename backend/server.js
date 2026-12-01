@@ -1047,11 +1047,13 @@ const uploadRrhhNom035 = multer({
         const okMime = [
             'application/pdf',
             'image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/webp', 'image/gif',
+            'application/vnd.ms-excel',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'application/octet-stream'
         ].includes(mime);
-        const okExt = ['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(ext);
+        const okExt = ['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.gif', '.xls', '.xlsx'].includes(ext);
         if (okMime || okExt) return cb(null, true);
-        return cb(new Error('Solo se permiten PDF o imágenes (JPG, PNG, WEBP, GIF)'));
+        return cb(new Error('Solo se permiten Excel (XLS/XLSX), PDF o imágenes'));
     }
 });
 
@@ -10128,6 +10130,7 @@ let empresaPuestoExprCache = null;
 let usuarioCorreosPersonalesColumnChecked = false;
 let cursoProgramadoHistorialDescargasColumnChecked = false;
 let cursoProgramadoPendienteAcuseColumnChecked = false;
+let cursoProgramadoPlazoEntregaColumnChecked = false;
 let usuarioOrganigramaColumnChecked = false;
 async function asegurarColumnaOrganigramaUsuario(db) {
     if (usuarioOrganigramaColumnChecked) return;
@@ -11216,6 +11219,27 @@ async function asegurarColumnasPendienteAcuseCursoProgramado(db) {
     );
 
     cursoProgramadoPendienteAcuseColumnChecked = true;
+}
+
+async function asegurarColumnasPlazoEntregaCursoProgramado(db) {
+    if (cursoProgramadoPlazoEntregaColumnChecked) return;
+
+    await asegurarColumnasPendienteAcuseCursoProgramado(db);
+
+    await addColumnIfNotExists(
+        db,
+        'curso_programado',
+        'fecha_inicio_plazo_entrega',
+        'DATETIME NULL AFTER entregado_pendiente_acuse_fecha'
+    );
+    await addColumnIfNotExists(
+        db,
+        'curso_programado',
+        'fecha_cierre_plazo_entrega',
+        'DATETIME NULL AFTER fecha_inicio_plazo_entrega'
+    );
+
+    cursoProgramadoPlazoEntregaColumnChecked = true;
 }
 
 /**
@@ -15864,6 +15888,15 @@ app.post('/api/cursos-programados/:programadoId/generar-constancias-v2', async (
 
         logV2('INFO', `COMPLETADO en ${duracion}s. ${mensaje}`);
 
+        // Si el curso pasó a Generadas, inicia el plazo de 10 días hábiles para entrega.
+        if (totalExitosos > 0) {
+            try {
+                await sincronizarPlazoEntregaCursoProgramado(pool, programadoId, { usarAhoraSiFalta: true });
+            } catch (plazoErr) {
+                console.warn('[WARN] No se pudo registrar plazo de entrega tras generar documentos:', plazoErr.message || plazoErr);
+            }
+        }
+
         // Carpetas de salida (evitar "undefined/..." cuando solo hay folderId en BD)
         const carpetas = [];
         const basePath = (carpetaResult && carpetaResult.success && carpetaResult.path)
@@ -19965,6 +19998,17 @@ app.post('/api/cursos-programados/:programadoId/documentos', requireAdminEmpresa
                 [programadoId, tipoDocumento, nombreArchivo, driveFile.webViewLink || '', driveFile.id || null, descripcion]
             );
 
+            try {
+                await sincronizarPlazoEntregaCursoProgramado(pool, programadoId, {
+                    usarAhoraSiFalta: true,
+                    fechaCierreForzada: descripcion === 'entrega_documentos_spf03_firmado'
+                        ? obtenerFechaHoraMexicoMySQL(new Date())
+                        : undefined
+                });
+            } catch (plazoErr) {
+                console.warn('[WARN] No se pudo sincronizar plazo tras subir documento:', plazoErr.message || plazoErr);
+            }
+
             if (descripcion === 'entrega_documentos_spf03_firmado') {
                 const fechaInicio = curso?.fecha_inicio;
                 const dt = new Date(fechaInicio);
@@ -20148,6 +20192,15 @@ app.post('/api/cursos-programados/:programadoId/subir-entrega-documentos-firmado
                 [programadoId, nombreArchivo, driveFile.webViewLink || '', driveFile.id || null]
             );
 
+            try {
+                await sincronizarPlazoEntregaCursoProgramado(pool, programadoId, {
+                    usarAhoraSiFalta: true,
+                    fechaCierreForzada: obtenerFechaHoraMexicoMySQL(new Date())
+                });
+            } catch (plazoErr) {
+                console.warn('[WARN] No se pudo cerrar plazo de entrega tras SP-F-03 firmado:', plazoErr.message || plazoErr);
+            }
+
             const dt = new Date(curso?.fecha_inicio);
             const anioControl = Number.isNaN(dt.getTime()) ? null : dt.getFullYear();
             if (anioControl) {
@@ -20241,12 +20294,21 @@ app.post('/api/cursos-programados/:programadoId/entrega-documentos/vincular', re
         const existentes = new Set(existentesRows.map((row) => Number(row.programado_id)));
         const idsInsertar = idsMismosEmpresa.filter((id) => !existentes.has(id));
 
+        const fechaCierre = obtenerFechaHoraMexicoMySQL(new Date());
         for (const id of idsInsertar) {
             await pool.query(
                 `INSERT INTO documento_curso_programado (programado_id, tipo_documento, nombre_archivo, archivo_url, drive_file_id, descripcion)
                  VALUES (?, ?, ?, ?, ?, ?)`,
                 [id, tipoDocumento, nombreArchivo, archivoUrl, driveFileId || null, descripcion]
             );
+            try {
+                await sincronizarPlazoEntregaCursoProgramado(pool, id, {
+                    usarAhoraSiFalta: true,
+                    fechaCierreForzada: fechaCierre
+                });
+            } catch (plazoErr) {
+                console.warn('[WARN] No se pudo cerrar plazo al vincular entrega:', plazoErr.message || plazoErr);
+            }
         }
 
         const years = new Set();
@@ -22642,6 +22704,7 @@ function copiarEstructuraHojaTemplate(origen, destino, maxRows = 80, maxCols = C
 }
 
 const ESTATUS_CONTROL_ENTREGADO_PENDIENTE_ACUSE = 'Entregado, pendiente de acuse';
+const PLAZO_ENTREGA_DIAS_HABILES = 10;
 
 function estatusAcreditacionesControl(participantes, acreditaciones, tieneEntregaDocumentos, pendienteAcuse = false) {
     // SP-F-03 firmado implica entrega documental: prevalece sobre estatus históricos incompletos en BD.
@@ -22650,6 +22713,248 @@ function estatusAcreditacionesControl(participantes, acreditaciones, tieneEntreg
     if (!completos) return 'No realizadas';
     if (pendienteAcuse) return ESTATUS_CONTROL_ENTREGADO_PENDIENTE_ACUSE;
     return 'Generadas';
+}
+
+function parseFechaSoloDiaMexico(valor) {
+    const serial = serializarFechaHoraMexicoMySQL(valor);
+    if (!serial) return null;
+    const match = String(serial).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return null;
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0, 0);
+}
+
+function formatFechaMySQLSoloDia(fecha) {
+    if (!(fecha instanceof Date) || Number.isNaN(fecha.getTime())) return null;
+    const y = fecha.getFullYear();
+    const m = String(fecha.getMonth() + 1).padStart(2, '0');
+    const d = String(fecha.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function esFinDeSemanaFecha(fecha) {
+    const day = fecha.getDay();
+    return day === 0 || day === 6;
+}
+
+/** Suma N días hábiles (lun–vie) a partir de la fecha base; no cuenta sábados ni domingos. */
+function agregarDiasHabiles(fechaBase, dias) {
+    const result = new Date(fechaBase.getTime());
+    let restantes = Math.max(0, Number(dias) || 0);
+    while (restantes > 0) {
+        result.setDate(result.getDate() + 1);
+        if (!esFinDeSemanaFecha(result)) restantes--;
+    }
+    return result;
+}
+
+function contarDiasHabilesEntreInclusive(inicio, fin) {
+    const a = parseFechaSoloDiaMexico(inicio);
+    const b = parseFechaSoloDiaMexico(fin);
+    if (!a || !b) return null;
+    if (b.getTime() < a.getTime()) return 0;
+    let count = 0;
+    const cursor = new Date(a.getTime());
+    while (cursor.getTime() <= b.getTime()) {
+        if (!esFinDeSemanaFecha(cursor)) count++;
+        cursor.setDate(cursor.getDate() + 1);
+    }
+    return count;
+}
+
+function contarDiasHabilesRestantes(hoy, limite) {
+    const start = parseFechaSoloDiaMexico(hoy);
+    const end = parseFechaSoloDiaMexico(limite);
+    if (!start || !end) return null;
+    if (start.getTime() > end.getTime()) return 0;
+    let count = 0;
+    const cursor = new Date(start.getTime());
+    while (cursor.getTime() <= end.getTime()) {
+        if (!esFinDeSemanaFecha(cursor)) count++;
+        cursor.setDate(cursor.getDate() + 1);
+    }
+    return Math.max(0, count - 1);
+}
+
+function evaluarCumplimientoPlazoEntrega(fechaInicioPlazo, fechaCierrePlazo, ahora = new Date()) {
+    const inicio = parseFechaSoloDiaMexico(fechaInicioPlazo);
+    if (!inicio) {
+        return {
+            cumplimiento_plazo: null,
+            fecha_limite_plazo_entrega: null,
+            dias_habiles_restantes: null,
+            dias_habiles_usados: null,
+            etiqueta_cumplimiento: null
+        };
+    }
+
+    const limite = agregarDiasHabiles(inicio, PLAZO_ENTREGA_DIAS_HABILES);
+    const limiteStr = formatFechaMySQLSoloDia(limite);
+    const cierre = parseFechaSoloDiaMexico(fechaCierrePlazo);
+
+    if (cierre) {
+        const cierreStr = formatFechaMySQLSoloDia(cierre);
+        const enTiempo = cierreStr <= limiteStr;
+        return {
+            cumplimiento_plazo: enTiempo ? 'en_tiempo' : 'fuera_tiempo',
+            fecha_limite_plazo_entrega: limiteStr,
+            dias_habiles_restantes: 0,
+            dias_habiles_usados: contarDiasHabilesEntreInclusive(inicio, cierre),
+            etiqueta_cumplimiento: enTiempo ? 'En tiempo' : 'Fuera de tiempo'
+        };
+    }
+
+    const hoy = parseFechaSoloDiaMexico(obtenerFechaHoraMexicoMySQL(ahora));
+    const hoyStr = formatFechaMySQLSoloDia(hoy);
+    const pendienteEnTiempo = hoyStr <= limiteStr;
+    return {
+        cumplimiento_plazo: pendienteEnTiempo ? 'pendiente_en_tiempo' : 'pendiente_fuera_tiempo',
+        fecha_limite_plazo_entrega: limiteStr,
+        dias_habiles_restantes: pendienteEnTiempo ? contarDiasHabilesRestantes(hoy, limite) : 0,
+        dias_habiles_usados: contarDiasHabilesEntreInclusive(inicio, hoy),
+        etiqueta_cumplimiento: pendienteEnTiempo ? 'En plazo' : 'Vencido'
+    };
+}
+
+async function obtenerSnapshotEstatusControlProgramado(db, programadoId) {
+    const id = Number(programadoId || 0);
+    if (!id) return null;
+
+    const [rows] = await db.query(`
+        SELECT
+            cp.programado_id,
+            DATE_FORMAT(cp.fecha_inicio_plazo_entrega, '%Y-%m-%d %H:%i:%s') AS fecha_inicio_plazo_entrega,
+            DATE_FORMAT(cp.fecha_cierre_plazo_entrega, '%Y-%m-%d %H:%i:%s') AS fecha_cierre_plazo_entrega,
+            COALESCE(cp.entregado_pendiente_acuse, 0) AS entregado_pendiente_acuse,
+            COALESCE(SUM(CASE WHEN ic.activo = 1 THEN 1 ELSE 0 END), 0) AS total_participantes,
+            COALESCE(SUM(CASE WHEN ic.activo = 1 AND ic.certificado_generado = 1 THEN 1 ELSE 0 END), 0) AS total_acreditaciones,
+            MAX(CASE WHEN ic.activo = 1 AND ic.certificado_generado = 1 THEN ic.fecha_certificado ELSE NULL END) AS max_fecha_certificado,
+            COALESCE(MAX(dcp_spf03.tiene_entrega_documentos), 0) AS tiene_entrega_documentos,
+            MIN(dcp_spf03.min_fecha_entrega) AS min_fecha_entrega_documentos,
+            COALESCE(MAX(dcp_acc.tiene_documentos_acreditacion), 0) AS tiene_documentos_acreditacion,
+            MIN(dcp_acc.min_fecha_acreditacion) AS min_fecha_documentos_acreditacion
+        FROM curso_programado cp
+        LEFT JOIN inscripcion_curso ic ON ic.programado_id = cp.programado_id
+        LEFT JOIN (
+            SELECT programado_id,
+                   1 AS tiene_entrega_documentos,
+                   MIN(fecha_subida) AS min_fecha_entrega
+            FROM documento_curso_programado
+            WHERE descripcion = 'entrega_documentos_spf03_firmado'
+               OR descripcion LIKE 'entrega_documentos_spf03%'
+               OR tipo_documento = 'entrega_documentos'
+               OR LOWER(nombre_archivo) LIKE '%sp-f-03%'
+               OR LOWER(nombre_archivo) LIKE '%sp_f_03%'
+               OR LOWER(nombre_archivo) LIKE '%sp f 03%'
+               OR LOWER(nombre_archivo) LIKE '%spf03%'
+               OR LOWER(descripcion) LIKE '%sp-f-03%'
+               OR LOWER(descripcion) LIKE '%sp_f_03%'
+               OR LOWER(descripcion) LIKE '%sp f 03%'
+               OR LOWER(descripcion) LIKE '%spf03%'
+               OR LOWER(descripcion) LIKE '%entrega_documentos%'
+            GROUP BY programado_id
+        ) dcp_spf03 ON dcp_spf03.programado_id = cp.programado_id
+        LEFT JOIN (
+            SELECT programado_id,
+                MAX(CASE
+                    WHEN descripcion LIKE 'constancia_inscripcion_%'
+                      OR descripcion LIKE 'dc3_inscripcion_%'
+                      OR descripcion LIKE 'constancias_lote%'
+                      OR descripcion LIKE 'dc3_lote%'
+                    THEN 1 ELSE 0
+                END) AS tiene_documentos_acreditacion,
+                MIN(CASE
+                    WHEN descripcion LIKE 'constancia_inscripcion_%'
+                      OR descripcion LIKE 'dc3_inscripcion_%'
+                      OR descripcion LIKE 'constancias_lote%'
+                      OR descripcion LIKE 'dc3_lote%'
+                    THEN fecha_subida ELSE NULL
+                END) AS min_fecha_acreditacion
+            FROM documento_curso_programado
+            GROUP BY programado_id
+        ) dcp_acc ON dcp_acc.programado_id = cp.programado_id
+        WHERE cp.programado_id = ?
+        GROUP BY
+            cp.programado_id,
+            cp.fecha_inicio_plazo_entrega,
+            cp.fecha_cierre_plazo_entrega,
+            cp.entregado_pendiente_acuse
+        LIMIT 1
+    `, [id]);
+
+    return rows[0] || null;
+}
+
+/**
+ * Persiste el inicio del plazo (No realizadas → Generadas) y el cierre (→ Entregadas).
+ * No sobrescribe fechas ya guardadas.
+ */
+async function sincronizarPlazoEntregaCursoProgramado(db, programadoId, opciones = {}) {
+    await asegurarColumnasPlazoEntregaCursoProgramado(db);
+    const snap = await obtenerSnapshotEstatusControlProgramado(db, programadoId);
+    if (!snap) return null;
+
+    const participantes = Number(snap.total_participantes || 0);
+    const acreditacionesBd = Number(snap.total_acreditaciones || 0);
+    const tieneDocumentosAcreditacion = Boolean(Number(snap.tiene_documentos_acreditacion || 0));
+    const acreditaciones = (acreditacionesBd >= participantes && participantes > 0)
+        ? acreditacionesBd
+        : (tieneDocumentosAcreditacion && participantes > 0 ? participantes : acreditacionesBd);
+    const tieneEntregaDocumentos = Boolean(Number(snap.tiene_entrega_documentos || 0));
+    const pendienteAcuse = Boolean(Number(snap.entregado_pendiente_acuse || 0));
+    const estatus = estatusAcreditacionesControl(participantes, acreditaciones, tieneEntregaDocumentos, pendienteAcuse);
+
+    const ahoraMexico = obtenerFechaHoraMexicoMySQL(new Date());
+    let fechaInicio = serializarFechaHoraMexicoMySQL(snap.fecha_inicio_plazo_entrega);
+    let fechaCierre = serializarFechaHoraMexicoMySQL(snap.fecha_cierre_plazo_entrega);
+    const updates = [];
+    const params = [];
+
+    const estaEnPlazo = estatus === 'Generadas'
+        || estatus === ESTATUS_CONTROL_ENTREGADO_PENDIENTE_ACUSE
+        || estatus === 'Entregadas';
+
+    if (estaEnPlazo && !fechaInicio) {
+        const candidata = serializarFechaHoraMexicoMySQL(snap.max_fecha_certificado)
+            || serializarFechaHoraMexicoMySQL(snap.min_fecha_documentos_acreditacion)
+            || (opciones.fechaInicioForzada
+                ? serializarFechaHoraMexicoMySQL(opciones.fechaInicioForzada)
+                : null)
+            || (opciones.usarAhoraSiFalta ? ahoraMexico : null);
+        if (candidata) {
+            fechaInicio = candidata;
+            updates.push('fecha_inicio_plazo_entrega = ?');
+            params.push(candidata);
+        }
+    }
+
+    if (estatus === 'Entregadas' && !fechaCierre) {
+        const candidataCierre = serializarFechaHoraMexicoMySQL(snap.min_fecha_entrega_documentos)
+            || (opciones.fechaCierreForzada
+                ? serializarFechaHoraMexicoMySQL(opciones.fechaCierreForzada)
+                : null)
+            || (opciones.usarAhoraSiFalta ? ahoraMexico : null);
+        if (candidataCierre) {
+            fechaCierre = candidataCierre;
+            updates.push('fecha_cierre_plazo_entrega = ?');
+            params.push(candidataCierre);
+        }
+    }
+
+    if (updates.length) {
+        params.push(Number(programadoId));
+        await db.query(
+            `UPDATE curso_programado SET ${updates.join(', ')} WHERE programado_id = ?`,
+            params
+        );
+    }
+
+    return {
+        programado_id: Number(programadoId),
+        estatus,
+        fecha_inicio_plazo_entrega: fechaInicio,
+        fecha_cierre_plazo_entrega: fechaCierre,
+        ...evaluarCumplimientoPlazoEntrega(fechaInicio, fechaCierre)
+    };
 }
 
 /** Dashboard: considerar finalizado por estatus; para estatus legacy usar fallback por fecha pasada. */
@@ -22977,6 +23282,19 @@ function mapearRegistroControlCapacitacion(item, numero = 1) {
     const tieneEntregaDocumentos = Boolean(Number(item.tiene_entrega_documentos || 0));
     const pendienteAcuse = Boolean(Number(item.entregado_pendiente_acuse || 0));
     const estatus = estatusAcreditacionesControl(participantes, acreditaciones, tieneEntregaDocumentos, pendienteAcuse);
+    const fechaInicioPlazo = serializarFechaHoraMexicoMySQL(item.fecha_inicio_plazo_entrega);
+    const fechaCierrePlazo = serializarFechaHoraMexicoMySQL(item.fecha_cierre_plazo_entrega);
+    const plazo = (estatus === 'Generadas'
+        || estatus === ESTATUS_CONTROL_ENTREGADO_PENDIENTE_ACUSE
+        || estatus === 'Entregadas')
+        ? evaluarCumplimientoPlazoEntrega(fechaInicioPlazo, fechaCierrePlazo)
+        : {
+            cumplimiento_plazo: null,
+            fecha_limite_plazo_entrega: null,
+            dias_habiles_restantes: null,
+            dias_habiles_usados: null,
+            etiqueta_cumplimiento: null
+        };
 
     return {
         no: numero,
@@ -23004,13 +23322,22 @@ function mapearRegistroControlCapacitacion(item, numero = 1) {
         ultima_descarga_constancias_fecha: serializarFechaHoraMexicoMySQL(item.ultima_descarga_constancias_fecha),
         entregado_pendiente_acuse: pendienteAcuse,
         entregado_pendiente_acuse_por: item.entregado_pendiente_acuse_por || null,
-        entregado_pendiente_acuse_fecha: serializarFechaHoraMexicoMySQL(item.entregado_pendiente_acuse_fecha)
+        entregado_pendiente_acuse_fecha: serializarFechaHoraMexicoMySQL(item.entregado_pendiente_acuse_fecha),
+        fecha_inicio_plazo_entrega: fechaInicioPlazo,
+        fecha_cierre_plazo_entrega: fechaCierrePlazo,
+        fecha_limite_plazo_entrega: plazo.fecha_limite_plazo_entrega,
+        cumplimiento_plazo: plazo.cumplimiento_plazo,
+        etiqueta_cumplimiento: plazo.etiqueta_cumplimiento,
+        dias_habiles_restantes: plazo.dias_habiles_restantes,
+        dias_habiles_usados: plazo.dias_habiles_usados,
+        plazo_dias_habiles: PLAZO_ENTREGA_DIAS_HABILES
     };
 }
 
 async function obtenerDatosControlCapacitacion() {
     await asegurarColumnasHistorialDescargasCursoProgramado(pool);
     await asegurarColumnasPendienteAcuseCursoProgramado(pool);
+    await asegurarColumnasPlazoEntregaCursoProgramado(pool);
 
     const [rows] = await pool.query(`
         SELECT
@@ -23028,6 +23355,8 @@ async function obtenerDatosControlCapacitacion() {
             COALESCE(cp.entregado_pendiente_acuse, 0) AS entregado_pendiente_acuse,
             cp.entregado_pendiente_acuse_por,
             DATE_FORMAT(cp.entregado_pendiente_acuse_fecha, '%Y-%m-%d %H:%i:%s') AS entregado_pendiente_acuse_fecha,
+            DATE_FORMAT(cp.fecha_inicio_plazo_entrega, '%Y-%m-%d %H:%i:%s') AS fecha_inicio_plazo_entrega,
+            DATE_FORMAT(cp.fecha_cierre_plazo_entrega, '%Y-%m-%d %H:%i:%s') AS fecha_cierre_plazo_entrega,
             COALESCE(NULLIF(TRIM(c.nombre_curso), ''), CONCAT('Curso ID ', cp.curso_id)) AS nombre_curso,
             c.horas AS curso_horas,
             e.nombre_empresa,
@@ -23088,6 +23417,8 @@ async function obtenerDatosControlCapacitacion() {
             cp.entregado_pendiente_acuse,
             cp.entregado_pendiente_acuse_por,
             cp.entregado_pendiente_acuse_fecha,
+            cp.fecha_inicio_plazo_entrega,
+            cp.fecha_cierre_plazo_entrega,
             c.nombre_curso,
             c.horas,
             e.nombre_empresa,
@@ -23099,6 +23430,38 @@ async function obtenerDatosControlCapacitacion() {
             i.apellido_materno
         ORDER BY cp.fecha_inicio ASC, cp.programado_id ASC
     `);
+
+    // Backfill perezoso: si ya está Generadas/Entregadas pero falta fecha de plazo, la persiste.
+    for (const row of rows) {
+        const participantes = Number(row.total_participantes || 0);
+        const acreditacionesBd = Number(row.total_acreditaciones || 0);
+        const tieneDocumentosAcreditacion = Boolean(Number(row.tiene_documentos_acreditacion || 0));
+        const acreditaciones = (acreditacionesBd >= participantes && participantes > 0)
+            ? acreditacionesBd
+            : (tieneDocumentosAcreditacion && participantes > 0 ? participantes : acreditacionesBd);
+        const tieneEntregaDocumentos = Boolean(Number(row.tiene_entrega_documentos || 0));
+        const pendienteAcuse = Boolean(Number(row.entregado_pendiente_acuse || 0));
+        const estatus = estatusAcreditacionesControl(participantes, acreditaciones, tieneEntregaDocumentos, pendienteAcuse);
+        const faltaInicio = !row.fecha_inicio_plazo_entrega
+            && (estatus === 'Generadas'
+                || estatus === ESTATUS_CONTROL_ENTREGADO_PENDIENTE_ACUSE
+                || estatus === 'Entregadas');
+        const faltaCierre = !row.fecha_cierre_plazo_entrega && estatus === 'Entregadas';
+        if (!faltaInicio && !faltaCierre) continue;
+
+        try {
+            const sync = await sincronizarPlazoEntregaCursoProgramado(pool, row.programado_id);
+            if (sync?.fecha_inicio_plazo_entrega) {
+                row.fecha_inicio_plazo_entrega = sync.fecha_inicio_plazo_entrega;
+            }
+            if (sync?.fecha_cierre_plazo_entrega) {
+                row.fecha_cierre_plazo_entrega = sync.fecha_cierre_plazo_entrega;
+            }
+        } catch (syncErr) {
+            console.warn('[WARN] No se pudo sincronizar plazo de entrega:', syncErr.message || syncErr);
+        }
+    }
+
     return rows;
 }
 
@@ -24132,10 +24495,36 @@ app.get('/api/dashboard/control-capacitacion/registros', async (req, res) => {
             })
             : rows;
         const registros = filtrados.map((item, index) => mapearRegistroControlCapacitacion(item, index + 1));
+        const indicadorCumplimiento = {
+            plazo_dias_habiles: PLAZO_ENTREGA_DIAS_HABILES,
+            entregadas_en_tiempo: 0,
+            entregadas_fuera_tiempo: 0,
+            pendientes_en_plazo: 0,
+            pendientes_vencidos: 0
+        };
+        registros.forEach((reg) => {
+            switch (reg.cumplimiento_plazo) {
+                case 'en_tiempo':
+                    indicadorCumplimiento.entregadas_en_tiempo++;
+                    break;
+                case 'fuera_tiempo':
+                    indicadorCumplimiento.entregadas_fuera_tiempo++;
+                    break;
+                case 'pendiente_en_tiempo':
+                    indicadorCumplimiento.pendientes_en_plazo++;
+                    break;
+                case 'pendiente_fuera_tiempo':
+                    indicadorCumplimiento.pendientes_vencidos++;
+                    break;
+                default:
+                    break;
+            }
+        });
         return res.json({
             success: true,
             anio: anio || null,
             total: registros.length,
+            indicador_cumplimiento: indicadorCumplimiento,
             registros
         });
     } catch (error) {
@@ -24920,6 +25309,7 @@ app.get('/api/historias-clinicas', async (req, res) => {
             'fecha_elaboracion',
             'matricula',
             'nombre',
+            'genero',
             'area',
             'personal_elaboro',
             'empresa_id',
@@ -27046,6 +27436,25 @@ app.get('/api/seguridad/asignacion/puntos/:normativaId', authMiddleware, denyEmp
     }
 });
 
+app.post('/api/seguridad/asignacion/guardar', authMiddleware, denyEmpresa, async (req, res) => {
+    try {
+        await poolNormativasReady;
+        const resultado = await seguridadAsignacionService.guardarAsignacion(
+            poolNormativas,
+            pool,
+            req.body || {},
+            req.user
+        );
+        res.json({
+            success: true,
+            message: `Asignación guardada para ${resultado.empresa_nombre}.`,
+            ...resultado
+        });
+    } catch (error) {
+        responderErrorSeguridadAsignacion(res, error, 'Error al guardar la asignación');
+    }
+});
+
 app.post('/api/seguridad/asignacion/publicar', authMiddleware, denyEmpresa, async (req, res) => {
     try {
         await poolNormativasReady;
@@ -27093,7 +27502,10 @@ app.delete('/api/seguridad/asignacion/documentos/:docId', authMiddleware, denyEm
 app.get('/api/seguridad/asignacion/empresas', authMiddleware, denyEmpresa, async (req, res) => {
     try {
         await poolNormativasReady;
-        const empresas = await seguridadAsignacionService.listarEmpresasGestion(poolNormativas, req.user);
+        const paraSeleccion = String(req.query.para || '').trim().toLowerCase() === 'seleccion-puntos';
+        const empresas = paraSeleccion
+            ? await seguridadAsignacionService.listarEmpresasSeleccionPuntos(poolNormativas, pool, req.user)
+            : await seguridadAsignacionService.listarEmpresasGestion(poolNormativas, req.user);
         res.json({ success: true, empresas });
     } catch (error) {
         responderErrorSeguridadAsignacion(res, error, 'Error al listar empresas en gestión');
@@ -27219,6 +27631,37 @@ app.put('/api/seguridad/asignacion/:id/puntos/:requisitoId', authMiddleware, den
         res.json({ success: true, message: 'Punto actualizado.', ...detalle });
     } catch (error) {
         responderErrorSeguridadAsignacion(res, error, 'Error al actualizar el punto');
+    }
+});
+
+app.get('/api/seguridad/asignacion/:id/puntos/:requisitoId/ligues', authMiddleware, denyEmpresa, async (req, res) => {
+    try {
+        await poolNormativasReady;
+        const data = await seguridadAsignacionService.listarCandidatosLigue(
+            poolNormativas,
+            req.params.id,
+            req.params.requisitoId,
+            req.user
+        );
+        res.json({ success: true, ...data });
+    } catch (error) {
+        responderErrorSeguridadAsignacion(res, error, 'Error al listar puntos para ligar');
+    }
+});
+
+app.put('/api/seguridad/asignacion/:id/puntos/:requisitoId/ligues', authMiddleware, denyEmpresa, async (req, res) => {
+    try {
+        await poolNormativasReady;
+        const data = await seguridadAsignacionService.guardarLiguesPunto(
+            poolNormativas,
+            req.params.id,
+            req.params.requisitoId,
+            req.body?.destino_requisito_ids || req.body?.destinos || [],
+            req.user
+        );
+        res.json({ success: true, message: 'Ligues actualizados.', ...data });
+    } catch (error) {
+        responderErrorSeguridadAsignacion(res, error, 'Error al guardar ligues del punto');
     }
 });
 
@@ -27462,7 +27905,26 @@ app.get('/api/sgc/dashboard', requireAdminOrSgc, async (req, res) => {
             forzarRecarga,
             modo
         });
-        return res.json({ success: true, ...payload });
+
+        // Indicador resumen NOM-035 (calificación promedio) para la barra de KPIs SGC.
+        let riesgosPsicosociales = null;
+        try {
+            await rrhhRiesgosPsicosocialesService.asegurarTabla(pool);
+            const regs = await rrhhRiesgosPsicosocialesService.listar(pool, { tipo: 'factores' });
+            const ultimo = Array.isArray(regs) && regs.length ? regs[0] : null;
+            if (ultimo) {
+                riesgosPsicosociales = {
+                    calificacion_promedio: ultimo.resumen?.calificacion_promedio ?? null,
+                    nivel_riesgo: ultimo.resumen?.nivel_riesgo ?? null,
+                    personal_evaluado: ultimo.resumen?.personal_evaluado ?? null,
+                    periodo: ultimo.periodo || null
+                };
+            }
+        } catch (eNom) {
+            console.warn('[SGC dashboard] riesgos psicosociales:', eNom.message);
+        }
+
+        return res.json({ success: true, ...payload, riesgosPsicosociales });
     } catch (error) {
         handleError(res, error, 'No se pudo cargar el dashboard del SGC');
     }

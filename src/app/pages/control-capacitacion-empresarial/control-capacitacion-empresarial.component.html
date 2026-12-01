@@ -97,7 +97,7 @@
               </small>
               <small class="text-muted d-block cc-table-head__click" style="font-size: 0.72rem;">
                 <i class="fas fa-mouse-pointer mr-1"></i>
-                Haz clic en cualquier fila para ver el Historial de Descargas.
+                Haz clic en cualquier fila para ver el Historial de Gestión.
               </small>
             </div>
             <div class="col-auto">
@@ -173,14 +173,14 @@
                   <th class="col-fecha">Fecha</th>
                   <th class="col-instructor">Instructor</th>
                   <th class="col-estatus">Estatus</th>
-                  <th class="col-descarga" title="Historial de descargas">Descarga</th>
+                  <th class="col-descarga" title="Historial de gestión">Descarga</th>
                 </tr>
               </thead>
               <tbody>
                 <tr
                   *ngFor="let row of registrosFiltrados; trackBy: trackByRegistro"
                   class="control-row-clickable"
-                  (click)="abrirHistorialDescargas(row)">
+                  (click)="abrirHistorialGestion(row)">
                   <td class="text-center col-no">{{ row.no }}</td>
                   <td class="col-empresa"><span class="cell-wrap">{{ row.empresa }}</span></td>
                   <td class="col-curso"><span class="cell-wrap cell-wrap--curso">{{ row.nombre_curso }}</span></td>
@@ -188,8 +188,16 @@
                   <td class="text-center col-fecha">{{ row.fecha }}</td>
                   <td class="col-instructor"><span class="cell-wrap">{{ row.instructor }}</span></td>
                   <td class="text-center col-estatus">
-                    <span class="estatus-badge" [ngClass]="claseEstatus(row.estatus_acreditaciones)">
-                      {{ row.estatus_acreditaciones }}
+                    <span class="estatus-cell">
+                      <span class="estatus-badge" [ngClass]="claseEstatus(row.estatus_acreditaciones)">
+                        {{ row.estatus_acreditaciones }}
+                      </span>
+                      <span
+                        *ngIf="alertaPlazo(row) as alerta"
+                        class="estatus-alerta"
+                        [ngClass]="alerta === 'roja' ? 'estatus-alerta--roja' : 'estatus-alerta--amarilla'"
+                        [attr.title]="titleAlertaPlazo(row)"
+                        aria-hidden="true">!</span>
                     </span>
                   </td>
                   <td class="text-center col-descarga">
@@ -212,50 +220,94 @@
   </div>
 </div>
 
-<div class="control-download-history-modal" *ngIf="historialDescargasSeleccionado" role="dialog" aria-modal="true" aria-label="Historial de Descargas">
-  <div class="control-download-history-modal__backdrop" (click)="cerrarHistorialDescargas()"></div>
-  <div class="control-download-history-modal__panel">
-    <div class="control-download-history-modal__head">
-      <h3 class="control-download-history-modal__title">Historial de Descargas</h3>
-      <button type="button" class="control-download-history-modal__close" (click)="cerrarHistorialDescargas()" aria-label="Cerrar historial de descargas">
+<div class="historial-gestion-modal" *ngIf="historialGestionSeleccionado" role="dialog" aria-modal="true" aria-label="Historial de Gestión">
+  <div class="historial-gestion-modal__backdrop" (click)="cerrarHistorialGestion()"></div>
+  <div class="historial-gestion-modal__panel">
+    <div class="historial-gestion-modal__head">
+      <div class="historial-gestion-modal__head-text">
+        <span class="historial-gestion-modal__eyebrow">Control de capacitación</span>
+        <h3 class="historial-gestion-modal__title">Historial de Gestión</h3>
+      </div>
+      <button type="button" class="historial-gestion-modal__close" (click)="cerrarHistorialGestion()" aria-label="Cerrar historial de gestión">
         <i class="fas fa-times"></i>
       </button>
     </div>
 
-    <div class="control-download-history-modal__body">
-      <div class="control-download-history-modal__row">
-        <span class="control-download-history-modal__label">Curso</span>
-        <strong class="control-download-history-modal__value control-download-history-modal__value--curso">{{ historialDescargasSeleccionado?.nombre_curso || 'Sin curso' }}</strong>
-      </div>
-      <div class="control-download-history-modal__row">
-        <span class="control-download-history-modal__label">Última descarga por</span>
-        <span class="control-download-history-modal__value">{{ historialDescargasSeleccionado?.ultima_descarga_constancias_por || 'Sin registro' }}</span>
-      </div>
-      <div class="control-download-history-modal__row">
-        <span class="control-download-history-modal__label">Fecha y hora (México)</span>
-        <span class="control-download-history-modal__value">{{ formatearFechaDescarga(historialDescargasSeleccionado?.ultima_descarga_constancias_fecha) }}</span>
-      </div>
-      <div class="control-download-history-modal__row" *ngIf="tieneRegistroPendienteAcuse(historialDescargasSeleccionado)">
-        <span class="control-download-history-modal__label">Pendiente de acuse por</span>
-        <span class="control-download-history-modal__value">{{ historialDescargasSeleccionado?.entregado_pendiente_acuse_por || 'Sin registro' }}</span>
-      </div>
-      <div class="control-download-history-modal__row" *ngIf="tieneRegistroPendienteAcuse(historialDescargasSeleccionado)">
-        <span class="control-download-history-modal__label">Fecha pendiente de acuse</span>
-        <span class="control-download-history-modal__value">{{ formatearFechaDescarga(historialDescargasSeleccionado?.entregado_pendiente_acuse_fecha) }}</span>
-      </div>
-    </div>
+    <div class="historial-gestion-modal__grid">
+      <section class="historial-gestion-panel historial-gestion-panel--descarga">
+        <div class="historial-gestion-panel__head">
+          <span class="historial-gestion-panel__icon">
+            <i class="fas fa-download"></i>
+          </span>
+          <div>
+            <h4 class="historial-gestion-panel__title">Descarga</h4>
+            <p class="historial-gestion-panel__subtitle">Registro de la última descarga de documentos</p>
+          </div>
+        </div>
 
-    <div class="control-download-history-modal__actions"
-         *ngIf="puedeAlternarPendienteAcuse(historialDescargasSeleccionado)">
-      <button
-        type="button"
-        class="btn btn-sm control-download-history-modal__action-btn"
-        [class.control-download-history-modal__action-btn--revert]="estaPendienteAcuse(historialDescargasSeleccionado)"
-        [disabled]="marcandoPendienteAcuse"
-        (click)="alternarPendienteAcuse()">
-        <i class="fas" [ngClass]="iconoPendienteAcuse(historialDescargasSeleccionado)"></i>
-        {{ textoBotonPendienteAcuse(historialDescargasSeleccionado) }}
-      </button>
+        <div class="historial-gestion-meta">
+          <div class="historial-gestion-meta__item">
+            <span class="historial-gestion-meta__label">Última descarga por</span>
+            <strong class="historial-gestion-meta__value">
+              {{ historialGestionSeleccionado?.ultima_descarga_constancias_por || 'Sin registro' }}
+            </strong>
+          </div>
+          <div class="historial-gestion-meta__item">
+            <span class="historial-gestion-meta__label">Fecha y hora (México)</span>
+            <strong class="historial-gestion-meta__value">
+              {{ formatearFechaDescarga(historialGestionSeleccionado?.ultima_descarga_constancias_fecha) }}
+            </strong>
+          </div>
+        </div>
+
+        <div class="historial-gestion-panel__actions"
+             *ngIf="puedeAlternarPendienteAcuse(historialGestionSeleccionado)">
+          <button
+            type="button"
+            class="btn btn-sm historial-gestion-action"
+            [class.historial-gestion-action--revert]="estaPendienteAcuse(historialGestionSeleccionado)"
+            [disabled]="marcandoPendienteAcuse"
+            (click)="alternarPendienteAcuse()">
+            <i class="fas" [ngClass]="iconoPendienteAcuse(historialGestionSeleccionado)"></i>
+            {{ textoBotonPendienteAcuse(historialGestionSeleccionado) }}
+          </button>
+        </div>
+      </section>
+
+      <section class="historial-gestion-panel historial-gestion-panel--timeline">
+        <div class="historial-gestion-panel__head">
+          <span class="historial-gestion-panel__icon historial-gestion-panel__icon--timeline">
+            <i class="fas fa-stream"></i>
+          </span>
+          <div>
+            <h4 class="historial-gestion-panel__title">Cambios de estatus</h4>
+            <p class="historial-gestion-panel__subtitle">Línea de tiempo del proceso documental</p>
+          </div>
+        </div>
+
+        <ol class="historial-timeline">
+          <li
+            *ngFor="let paso of pasosTimelineGestion(historialGestionSeleccionado); trackBy: trackByPasoTimeline"
+            class="historial-timeline__item"
+            [class.is-done]="paso.estado === 'done'"
+            [class.is-current]="paso.estado === 'current'"
+            [class.is-pending]="paso.estado === 'pending'">
+            <span class="historial-timeline__dot" aria-hidden="true">
+              <i class="fas" [ngClass]="paso.icono"></i>
+            </span>
+            <div class="historial-timeline__content">
+              <div class="historial-timeline__top">
+                <strong class="historial-timeline__label">{{ paso.etiqueta }}</strong>
+                <span class="historial-timeline__badge" [ngClass]="'historial-timeline__badge--' + paso.estado">
+                  {{ textoEstadoPaso(paso.estado) }}
+                </span>
+              </div>
+              <span class="historial-timeline__date">{{ paso.fechaTexto }}</span>
+              <p class="historial-timeline__detail" *ngIf="paso.detalle">{{ paso.detalle }}</p>
+            </div>
+          </li>
+        </ol>
+      </section>
     </div>
   </div>
 </div>

@@ -345,13 +345,22 @@
                     Actualizar versiones
                   </button>
                   <button
-                    *ngIf="(plantillaSlug === 'ath-f-13' ? athF13PuedeSolicitar : plantillaSlug === 'ath-f-14' ? puedeEditarAthF14 : puedeGestionarPlantillasSgc) && plantillaSlug !== 'sgc-f-05' && (plantillaSlug !== 'sgc-f-10' || (sgcF10Vista === 'editor' && !sgcF10ConsultandoHistorico)) && (plantillaSlug === 'dg-f-05' || plantillaSlug === 'dg-f-07' || plantillaSlug === 'sgc-f-06' || plantillaSlug === 'sgc-f-07' || plantillaSlug === 'sgc-f-08' || plantillaSlug === 'sgc-f-10' || plantillaSlug === 'sgc-f-14' || plantillaSlug === 'sgc-f-25' || plantillaSlug === 'sgc-f-03' || plantillaSlug === 'sgc-f-16' || plantillaSlug === 'sgc-f-22' || plantillaSlug === 'sgc-f-24' || plantillaSlug === 'ath-f-06' || plantillaSlug === 'sgc-f-27' || plantillaSlug === 'sgc-f-27-medicion' || plantillaSlug === 'sgc-f-29' || plantillaSlug === 'sgc-f-28' || plantillaSlug === 'sp-f-02' || plantillaSlug === 'sp-f-07' || plantillaSlug === 'ath-f-02' || plantillaSlug === 'ath-f-07' || plantillaSlug === 'ath-f-08' || plantillaSlug === 'ath-f-09' || plantillaSlug === 'ath-f-11' || plantillaSlug === 'sgc-f-18' || plantillaSlug === 'sgc-f-11' || plantillaSlug === 'sgc-f-12' || plantillaSlug === 'sgc-f-01' || plantillaSlug === 'sgc-f-02' || plantillaSlug === 'sgc-f-04' || plantillaSlug === 'dg-f-06' || plantillaSlug === 'ath-f-03' || plantillaSlug === 'ath-f-13' || plantillaSlug === 'ath-f-14' || plantillaSlug === 'sgc-f-17' || plantillaSlug === 'sgc-f-19' || plantillaSlug === 'sgc-f-20')"
+                    *ngIf="puedeGestionarPlantillasSgc && plantillaSlug === 'sgc-f-03'"
+                    type="button"
+                    class="btn btn-sm sgc-btn-save-info sgc-btn-revelar"
+                    [disabled]="driveSyncCargando || driveSyncGuardando"
+                    (click)="guardarInformacionDriveSync()">
+                    <i class="fas mr-1" [ngClass]="driveSyncGuardando ? 'fa-spinner fa-spin' : 'fa-save'" aria-hidden="true"></i>
+                    <span class="sgc-btn-accion__label">{{ driveSyncGuardando ? ('Guardando… ' + sgcSaveProgressPctVisible + '%') : 'Guardar información' }}</span>
+                  </button>
+                  <button
+                    *ngIf="(plantillaSlug === 'ath-f-13' ? athF13PuedeSolicitar : plantillaSlug === 'ath-f-14' ? puedeEditarAthF14 : puedeGestionarPlantillasSgc) && plantillaSlug !== 'sgc-f-05' && plantillaSlug !== 'sgc-f-03' && (plantillaSlug !== 'sgc-f-10' || (sgcF10Vista === 'editor' && !sgcF10ConsultandoHistorico)) && (plantillaSlug === 'dg-f-05' || plantillaSlug === 'dg-f-07' || plantillaSlug === 'sgc-f-06' || plantillaSlug === 'sgc-f-07' || plantillaSlug === 'sgc-f-08' || plantillaSlug === 'sgc-f-10' || plantillaSlug === 'sgc-f-14' || plantillaSlug === 'sgc-f-25' || plantillaSlug === 'sgc-f-16' || plantillaSlug === 'sgc-f-22' || plantillaSlug === 'sgc-f-24' || plantillaSlug === 'ath-f-06' || plantillaSlug === 'sgc-f-27' || plantillaSlug === 'sgc-f-27-medicion' || plantillaSlug === 'sgc-f-29' || plantillaSlug === 'sgc-f-28' || plantillaSlug === 'sp-f-02' || plantillaSlug === 'sp-f-07' || plantillaSlug === 'ath-f-02' || plantillaSlug === 'ath-f-07' || plantillaSlug === 'ath-f-08' || plantillaSlug === 'ath-f-09' || plantillaSlug === 'ath-f-11' || plantillaSlug === 'sgc-f-18' || plantillaSlug === 'sgc-f-11' || plantillaSlug === 'sgc-f-12' || plantillaSlug === 'sgc-f-01' || plantillaSlug === 'sgc-f-02' || plantillaSlug === 'sgc-f-04' || plantillaSlug === 'dg-f-06' || plantillaSlug === 'ath-f-03' || plantillaSlug === 'ath-f-13' || plantillaSlug === 'ath-f-14' || plantillaSlug === 'sgc-f-17' || plantillaSlug === 'sgc-f-19' || plantillaSlug === 'sgc-f-20')"
                     type="button"
                     class="btn btn-sm sgc-btn-save-info"
                     [disabled]="driveSyncCargando || driveSyncGuardando"
                     (click)="guardarInformacionDriveSync()">
                     <i class="fas mr-1" [ngClass]="driveSyncGuardando ? 'fa-spinner fa-spin' : 'fa-save'" aria-hidden="true"></i>
-                    {{ driveSyncGuardando ? ('Guardando… ' + sgcSaveProgressPctVisible + '%') : 'Guardar información' }}
+                    <span class="sgc-btn-accion__label">{{ driveSyncGuardando ? ('Guardando… ' + sgcSaveProgressPctVisible + '%') : 'Guardar información' }}</span>
                   </button>
                   <button
                     *ngIf="puedeGestionarPlantillasSgc && plantillaSlug === 'sgc-f-05'"
@@ -364,7 +373,16 @@
                     {{ driveSyncActualizandoPlantilla ? 'Actualizando…' : 'Actualizar plantilla' }}
                   </button>
                   <button
-                    *ngIf="plantillaSlug !== 'sgc-f-01' && (plantillaSlug !== 'sgc-f-10' || sgcF10Vista === 'editor')"
+                    *ngIf="plantillaSlug === 'sgc-f-03'"
+                    type="button"
+                    class="btn btn-sm sgc-btn-drive sgc-btn-revelar"
+                    [disabled]="!driveSyncDriveFileId || driveSyncCargando || driveSyncActualizandoPlantilla"
+                    (click)="toggleEditorDriveSync()">
+                    <i class="fas mr-1" [ngClass]="puedeGestionarPlantillasSgc ? 'fa-pen' : 'fa-eye'" aria-hidden="true"></i>
+                    <span class="sgc-btn-accion__label">Abrir editor integrado</span>
+                  </button>
+                  <button
+                    *ngIf="plantillaSlug !== 'sgc-f-01' && plantillaSlug !== 'sgc-f-03' && (plantillaSlug !== 'sgc-f-10' || sgcF10Vista === 'editor')"
                     type="button"
                     class="btn btn-sm sgc-btn-drive"
                     [disabled]="
@@ -377,17 +395,18 @@
                       || driveSyncActualizandoPlantilla"
                     (click)="toggleEditorDriveSync()">
                     <i class="fas mr-1" [ngClass]="puedeGestionarPlantillasSgc ? 'fa-pen' : 'fa-eye'" aria-hidden="true"></i>
-                    Abrir editor integrado
+                    <span class="sgc-btn-accion__label">Abrir editor integrado</span>
                   </button>
                   <button
                     *ngIf="puedeGestionarPlantillasSgc && plantillaSlug === 'sgc-f-07'"
                     type="button"
-                    class="btn btn-sm sgc-btn-limpiar"
+                    class="btn btn-sm sgc-btn-limpiar sgc-btn-revelar"
                     [disabled]="driveSyncCargando || driveSyncGuardando || sgcF07Cargando"
                     (click)="limpiarFormatoSgcF07()"
-                    title="Vacía auditorías, calendario y comentarios. Pide confirmación dos veces.">
+                    title="Vacía auditorías, calendario y comentarios. Pide confirmación dos veces."
+                    aria-label="Limpiar formato">
                     <i class="fas fa-eraser mr-1" aria-hidden="true"></i>
-                    Limpiar formato
+                    <span class="sgc-btn-accion__label">Limpiar formato</span>
                   </button>
                   <button
                     *ngIf="plantillaSlug === 'dg-f-05'"
