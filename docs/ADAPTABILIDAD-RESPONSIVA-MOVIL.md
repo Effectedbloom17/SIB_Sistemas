@@ -286,7 +286,7 @@ Ejemplo: **Cursos de hoy** + **Próximos cursos**.
 ### 4.1r Sistema de Gestión de Calidad (`/sistema-gestion-calidad`)
 
 - Hero Indicadores con aire; solape suave (`mt--5` atenuado).
-- KPIs superiores **3 por fila**; inferiores **3+2 centrados** (bajo 400px → 2).
+- KPIs superiores e inferiores en **3 por fila**, también bajo 400 px.
   No apilar a 1 columna en teléfono.
 - Filtro año a lo ancho; mini-KPIs del carrusel en **3** (o 2) por fila.
 - Charts: `touch-action: pan-y`; dual chart apilado en móvil; donuts centrados
@@ -667,7 +667,7 @@ Respetar `prefers-reduced-motion` cuando ya exista en el componente.
 | `/expedientes-medicos` | Hero; empresas 2/fila; form 3 o 2 campos/fila; menú 2 acciones; historial 2×2 |
 | `/audiometria` | Hero; empresas 2/fila; form 2/3 campos; menú 2 acciones; historial scroll |
 | `/estadisticas-medicas` | Hero; KPIs 3+2; controles 1 fila; charts 2/fila; leyendas wrap; pan-y |
-| `/sistema-gestion-calidad` | Hero; KPIs 3+2; leyenda 2/fila; caps carrusel; docs 2×3; donuts centrados |
+| `/sistema-gestion-calidad` | Hero; KPIs 3 por fila; leyenda 2/fila; caps carrusel; docs 2×3; donuts centrados |
 | `/sistema-gestion-calidad/procedimientos` | Hero; subir + búsqueda juntos; áreas 2/fila; PDFs 2/fila; visor 1 fila |
 | `/sistema-gestion-calidad/instructivos` | Hero; subir + búsqueda juntos; PDFs 2/fila; visor 1 fila |
 | `/sistema-gestion-calidad/formatos` | Hero; búsqueda + Subir misma fila; filtros abajo; caps carrusel; docs 2/fila |
@@ -707,7 +707,7 @@ Cada vez que el usuario pida o acepte un patrón nuevo:
 3. Si aplica a “todas las pantallas futuras”, redactarlo como regla general, no solo como caso de una ruta.
 4. Si es una plantilla de formato del SGC, anotarla en el apartado **12**, no en el listado general.
 
-Última actualización: el resto de los formatos del capítulo 7 en el teléfono.
+Última actualización: los formatos interactivos de los capítulos 4, 5, 6, 8, 9 y 10 en el teléfono.
 
 ---
 
@@ -763,7 +763,7 @@ En tablet y teléfono (hasta 1199px).
 
 - El hero deja aire arriba, debajo de la barra.
 - El encabezado sigue la regla común: franja blanca con logo y datos, y el nombre sobre el verde del SGC.
-- Guardar información y Abrir editor integrado van en la misma fila. El botón de PDF sigue compacto: el primer toque muestra «Descargar PDF» y el segundo descarga.
+- Guardar información, Abrir editor integrado y Descargar PDF quedan en icono. El primer toque muestra el nombre y el segundo hace la acción. En la computadora Guardar y Abrir editor siguen con el texto visible.
 - La búsqueda y el conteo de registros van en la misma fila.
 - La tabla se desplaza de lado. Las dos filas de títulos se quedan fijas. Cada columna tiene ancho real; el nombre baja de renglón dentro de la suya.
 
@@ -782,3 +782,13 @@ ATH-F-02, ATH-F-03, ATH-F-06, ATH-F-07, ATH-F-08, ATH-F-11, ATH-F-13, ATH-F-14, 
 - Guardar y Descargar van en la misma fila.
 - En los archiveros, la búsqueda y el botón de alta van juntos. Si también hay Importar, la búsqueda queda arriba y los dos botones en la fila de abajo. Las tarjetas van de 2 en 2, también en evaluaciones (ATH-F-11) y en verificaciones (SGC-F-27). La descripción larga se oculta. En SGC-F-27 el título queda arriba y la búsqueda con «Nueva verificación» en la fila de abajo. El nombre del instrumento baja de renglón dentro de la tarjeta.
 - Las tablas se desplazan de lado, con la fila de títulos fija y ancho real por columna. El saldo de vacaciones (ATH-F-14) hace lo mismo dentro de su propia cuadrícula.
+
+### 12.8 Resto de capítulos (4, 5, 6, 8, 9 y 10)
+
+DG-F-01, 02, 03, 04, 05 y 07; SGC-PO-01; DG-F-08; SGC-F-12; Metodología AMEF; ATH-F-09; SP-F-04; SGC-F-22, 23, 24 y 25; SGC-F-27 orden de compra; SGC-F-28 y 29; SP-F-02; SP-F-07; SGC-F-06, 07, 08, 09, 10, 16, 04, 05 y 14; DG-F-06. El capítulo 7, el AMEF y SGC-F-18 ya tienen su nota. SGC-F-27 de medición no entra aquí.
+
+- El hero deja aire arriba. El encabezado sigue la regla común.
+- Guardar y Abrir editor, o Descargar, van en la misma fila. La pista larga se oculta.
+- Las tablas se desplazan de lado, con títulos fijos y ancho real por columna. Las tarjetas del archivero van de 2 en 2. En el FODA (DG-F-04) el desplazamiento es uno solo para toda la tabla de cada apartado, no uno por fila.
+- En los documentos de Word, la empresa va a lo ancho y revisión con fecha quedan juntas. El texto largo usa todo el ancho. En Objetivos de calidad (DG-F-03) la hoja crece con la lista: la firma queda debajo de los objetivos y la versión firmada debajo de la hoja. En la cotización (ATH-F-09) la tabla del presupuesto se desplaza completa y la descripción tiene ancho propio. En Programa de auditoría (SGC-F-07), Limpiar formato es icono: el primer toque muestra el nombre y el segundo limpia.
+- El mapa de procesos (DG-F-01) cabe en el ancho. La presentación de la Metodología AMEF se consulta a lo ancho, con scroll.

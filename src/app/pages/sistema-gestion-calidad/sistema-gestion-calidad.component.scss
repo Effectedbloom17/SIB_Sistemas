@@ -7129,13 +7129,6 @@ button.sgc-proyecto-row {
     }
   }
 
-  @media (max-width: 399px) {
-    .sgc-kpi-bar--superior,
-    .sgc-kpi-bar--inferior {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
   .sgc-filter-card {
     .card-body {
       padding: 0.9rem 0.85rem !important;

@@ -2082,6 +2082,22 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
     return this.plantillaSlug === 'metodologia-amef';
   }
 
+  /** Capítulos 4, 5, 6, 8, 9 y 10 que aún no tenían regla móvil propia. */
+  private static readonly slugsRestoCaps = new Set([
+    'dg-f-04', 'dg-f-05', 'dg-f-02', 'dg-f-01', 'dg-f-07',
+    'sgc-po-01', 'dg-f-08',
+    'dg-f-03', 'sgc-f-12', 'metodologia-amef',
+    'ath-f-09', 'sp-f-04', 'sgc-f-22', 'sgc-f-23', 'sgc-f-24', 'sgc-f-25',
+    'sgc-f-27', 'sgc-f-28', 'sgc-f-29', 'sp-f-02',
+    'sp-f-07', 'sgc-f-06', 'sgc-f-07', 'sgc-f-08', 'sgc-f-09', 'sgc-f-10', 'sgc-f-16', 'dg-f-06',
+    'sgc-f-04', 'sgc-f-05', 'sgc-f-14'
+  ]);
+
+  @HostBinding('class.sgc-preview--resto-caps')
+  get esRestoCaps(): boolean {
+    return SgcPlantillaPreviewComponent.slugsRestoCaps.has(this.plantillaSlug);
+  }
+
   etiquetaRolUsuario = '';
   config: CapituloFormatoConfig | null = null;
   plantilla: PlantillaFormato | null = null;

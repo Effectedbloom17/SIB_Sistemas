@@ -6,7 +6,7 @@ import { Directive, ElementRef, OnDestroy, OnInit } from '@angular/core';
  * sigue saliendo al pasar el cursor.
  */
 @Directive({
-  selector: 'button.sgc-btn-pdf-icon'
+  selector: 'button.sgc-btn-pdf-icon, button.sgc-btn-revelar'
 })
 export class SgcBtnRevelarDirective implements OnInit, OnDestroy {
   private revelado = false;
