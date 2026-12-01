@@ -34,23 +34,23 @@ declare interface MenuSection {
     items: RouteInfo[];
 }
 
-// Orden y agrupación del menú principal. Cada grupo lista los paths que lo
-// componen; un grupo sin title agrupa items sueltos (sin encabezado).
+// Orden y agrupación del menú principal (alfabético por título).
+// Cada grupo lista los paths que lo componen; un grupo sin title agrupa items sueltos.
 // Los items se renderizan en este orden, respetando el filtrado por rol.
 const MENU_GROUPS: { title?: string; paths: string[] }[] = [
-    { title: 'Gestión de empresas', paths: ['/mis-empresas', '/empleados-empresa', '/chat-empresas'] },
-    { title: 'Capacitación', paths: ['/home', '/control-capacitacion', '/asig-curso', '/curso-activos', '/historial-cursos', '/historial-constancias-dc3'] },
-    { title: 'Protección Civil', paths: ['/proteccion-civil/asignacion-pipc', '/proteccion-civil', '/proteccion-civil/control-resolutivos', '/proteccion-civil/historial-pc'] },
-    { title: 'Médicos', paths: ['/programacion-estudios', '/expedientes-medicos', '/audiometria', '/estadisticas-medicas'] },
-    { title: 'SGC', paths: ['/sistema-gestion-calidad', '/sistema-gestion-calidad/procedimientos', '/sistema-gestion-calidad/instructivos', '/sistema-gestion-calidad/formatos', '/sistema-gestion-calidad/normativas', '/sistema-gestion-calidad/firmas', '/sistema-gestion-calidad/solicitud-documentos'] },
-    { title: 'Seguridad', paths: ['/seguridad/normativas', '/seguridad/asignacion', '/seguridad/gestion'] },
-    { title: 'Recursos Humanos', paths: ['/recursos-humanos/residentes', '/recursos-humanos/colaboradores', '/recursos-humanos/registros', '/recursos-humanos/riesgos-psicosociales'] },
     { title: 'Ambiental', paths: ['/ambiental', '/control-tramites'] },
-    { title: 'Control de Proyectos', paths: ['/control-proyectos', '/control-oficios', '/agenda'] },
-    { title: 'Sensorización', paths: ['/sensores'] },
-    { title: 'Diseño e Innovación', paths: ['/diseno-innovacion', '/diseno-innovacion/repositorio', '/diseno-innovacion/inventario'] },
-    { title: 'Mantenimiento', paths: ['/mantenimiento/programa-infraestructura', '/mantenimiento/solicitud'] },
+    { title: 'Capacitación', paths: ['/home', '/control-capacitacion', '/asig-curso', '/curso-activos', '/historial-cursos', '/historial-constancias-dc3'] },
     { title: 'Comunicación', paths: ['/calendario', '/quejas-sugerencias', '/correo', '/correo-empresa', '/tickets', '/diagramas'] },
+    { title: 'Control de Proyectos', paths: ['/control-proyectos', '/control-oficios', '/agenda'] },
+    { title: 'Diseño e Innovación', paths: ['/diseno-innovacion', '/diseno-innovacion/repositorio', '/diseno-innovacion/inventario'] },
+    { title: 'Gestión de empresas', paths: ['/mis-empresas', '/empleados-empresa', '/chat-empresas'] },
+    { title: 'Mantenimiento', paths: ['/mantenimiento/programa-infraestructura', '/mantenimiento/solicitud'] },
+    { title: 'Médicos', paths: ['/programacion-estudios', '/expedientes-medicos', '/audiometria', '/estadisticas-medicas'] },
+    { title: 'Protección Civil', paths: ['/proteccion-civil/asignacion-pipc', '/proteccion-civil', '/proteccion-civil/control-resolutivos', '/proteccion-civil/historial-pc'] },
+    { title: 'Recursos Humanos', paths: ['/recursos-humanos/residentes', '/recursos-humanos/colaboradores', '/recursos-humanos/registros', '/recursos-humanos/riesgos-psicosociales'] },
+    { title: 'Seguridad', paths: ['/seguridad/normativas', '/seguridad/asignacion', '/seguridad/gestion'] },
+    { title: 'Sensorización', paths: ['/sensores'] },
+    { title: 'SGC', paths: ['/sistema-gestion-calidad', '/sistema-gestion-calidad/procedimientos', '/sistema-gestion-calidad/instructivos', '/sistema-gestion-calidad/formatos', '/sistema-gestion-calidad/normativas', '/sistema-gestion-calidad/firmas', '/sistema-gestion-calidad/solicitud-documentos'] },
 ];
 
 // Menú completo con roles permitidos
@@ -126,9 +126,18 @@ export class SidebarComponent implements OnInit, OnDestroy {
   private destroy$ = new Subject<void>();
   public menuSections: MenuSection[] = [];
   public menuItems: RouteInfo[] = [];
+  /** Listas visibles (estables): se recalculan solo al cambiar menú o búsqueda. */
+  public filteredMenuSections: MenuSection[] = [];
+  public filteredMenuItems: RouteInfo[] = [];
+  public hasMenuSearch = false;
+  public menuSearchSinResultados = false;
   /** Menú categorizado para administrador/root o perfiles con más de 2 roles. */
   public useGroupedMenu = false;
   public bottomMenuItems: RouteInfo[] = [];
+  /** Texto del buscador del menú lateral. */
+  public menuSearch = '';
+  /** Solo true en la primera carga del menú (evita re-animar al navegar/filtrar). */
+  public menuEntranceAnim = true;
   public isCollapsed = true;
   public sidebarVisible = true;
   public appVersion: string = packageJson.version;
@@ -173,7 +182,11 @@ export class SidebarComponent implements OnInit, OnDestroy {
 
     // Filtrar menú basado en rol del usuario
     this.refreshMenu();
-    
+    // Apagar animación de entrada tras el primer paint (no debe repetirse al navegar)
+    window.setTimeout(() => {
+      this.menuEntranceAnim = false;
+    }, 700);
+
     this.router.events.pipe(takeUntil(this.destroy$)).subscribe((event) => {
       this.isCollapsed = true;
       this.currentUrl = this.router.url;
@@ -278,6 +291,70 @@ export class SidebarComponent implements OnInit, OnDestroy {
 
     this.bottomMenuItems = allItems.filter(i => i.bottomSection);
     this.logoRoute = this.calcularLogoRoute();
+    this.applyMenuSearchFilter();
+  }
+
+  /** Recalcula listas filtradas solo al escribir en el buscador. */
+  onMenuSearchChange(): void {
+    this.applyMenuSearchFilter();
+  }
+
+  clearMenuSearch(): void {
+    this.menuSearch = '';
+    this.applyMenuSearchFilter();
+  }
+
+  trackBySection(_index: number, section: MenuSection): string {
+    return section.title || section.items.map((item) => item.path).join('|') || String(_index);
+  }
+
+  trackByMenuItem(_index: number, item: RouteInfo): string {
+    return item.path;
+  }
+
+  private applyMenuSearchFilter(): void {
+    const q = this.normalizeSearch(this.menuSearch);
+    this.hasMenuSearch = q.length > 0;
+
+    if (!this.hasMenuSearch) {
+      this.filteredMenuSections = this.menuSections;
+      this.filteredMenuItems = this.menuItems;
+      this.menuSearchSinResultados = false;
+      return;
+    }
+
+    this.filteredMenuSections = this.menuSections
+      .map((section) => {
+        const titleMatch = this.normalizeSearch(section.title || '').includes(q);
+        if (titleMatch) {
+          return section;
+        }
+        const items = section.items.filter((item) => this.itemMatchesSearch(item, q));
+        return items.length === section.items.length
+          ? section
+          : { title: section.title, items };
+      })
+      .filter((section) => section.items.length > 0);
+
+    this.filteredMenuItems = this.menuItems.filter((item) => this.itemMatchesSearch(item, q));
+    this.menuSearchSinResultados = this.useGroupedMenu
+      ? this.filteredMenuSections.length === 0
+      : this.filteredMenuItems.length === 0;
+  }
+
+  private itemMatchesSearch(item: RouteInfo, q: string): boolean {
+    return this.normalizeSearch(item.title).includes(q)
+      || this.normalizeSearch(item.path).includes(q);
+  }
+
+  private normalizeSearch(value: string): string {
+    return String(value || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[\n\r]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   /**
@@ -392,6 +469,10 @@ export class SidebarComponent implements OnInit, OnDestroy {
    */
   isGroupOpen(section: MenuSection): boolean {
     if (!section.title) {
+      return true;
+    }
+    // Con búsqueda activa, abrir los grupos que coinciden para navegar más rápido
+    if (this.hasMenuSearch) {
       return true;
     }
     return this.expandedGroups.has(section.title) || this.isGroupActive(section);

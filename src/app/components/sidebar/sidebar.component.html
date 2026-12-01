@@ -14,10 +14,42 @@
   </div>
 
   <!-- Navegación -->
-  <div class="sidebar-nav">
+  <div class="sidebar-nav"
+       [class.sidebar-nav--filtering]="hasMenuSearch"
+       [class.sidebar-nav--entrance]="menuEntranceAnim">
+    <!-- Buscador del menú -->
+    <div class="sidebar-search">
+      <label class="sidebar-search__field" for="sidebar-menu-search">
+        <i class="fas fa-search sidebar-search__icon" aria-hidden="true"></i>
+        <input
+          id="sidebar-menu-search"
+          type="search"
+          class="sidebar-search__input"
+          placeholder="Buscar en el menú…"
+          [(ngModel)]="menuSearch"
+          (ngModelChange)="onMenuSearchChange()"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Buscar en el menú de navegación">
+        <button
+          *ngIf="hasMenuSearch"
+          type="button"
+          class="sidebar-search__clear"
+          (click)="clearMenuSearch()"
+          title="Limpiar búsqueda"
+          aria-label="Limpiar búsqueda">
+          <i class="fas fa-times" aria-hidden="true"></i>
+        </button>
+      </label>
+    </div>
+
+    <p *ngIf="menuSearchSinResultados" class="sidebar-search-empty">
+      Sin resultados para “{{ menuSearch.trim() }}”
+    </p>
+
     <!-- Menú categorizado: solo administrador y superadministrador -->
     <ng-container *ngIf="useGroupedMenu">
-      <div *ngFor="let section of menuSections" class="sidebar-section"
+      <div *ngFor="let section of filteredMenuSections; trackBy: trackBySection" class="sidebar-section"
            [class.has-title]="!!section.title" [class.is-open]="isGroupOpen(section)">
         <button *ngIf="section.title" type="button" class="sidebar-section-header"
                 (click)="toggleGroup(section.title, $event)"
@@ -26,7 +58,7 @@
           <i class="fas fa-chevron-down sidebar-section-chevron"></i>
         </button>
         <ul class="nav flex-column sidebar-section-items">
-          <li *ngFor="let menuItem of section.items" class="nav-item">
+          <li *ngFor="let menuItem of section.items; trackBy: trackByMenuItem" class="nav-item">
             <a [class.active]="isLinkActive(menuItem)"
                [routerLink]="[menuItem.path]" class="nav-link" [ngClass]="{
                  'proteccion-civil-link': menuItem.path === '/proteccion-civil',
@@ -80,7 +112,7 @@
 
     <!-- Menú plano: resto de perfiles -->
     <ul *ngIf="!useGroupedMenu" class="nav flex-column">
-      <li *ngFor="let menuItem of menuItems" class="nav-item">
+      <li *ngFor="let menuItem of filteredMenuItems; trackBy: trackByMenuItem" class="nav-item">
         <a [class.active]="isLinkActive(menuItem)"
            [routerLink]="[menuItem.path]" class="nav-link" [ngClass]="{
              'proteccion-civil-link': menuItem.path === '/proteccion-civil',

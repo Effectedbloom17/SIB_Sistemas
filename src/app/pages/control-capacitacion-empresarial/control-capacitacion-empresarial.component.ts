@@ -7,6 +7,27 @@ import { AuthService } from 'src/app/services/auth.service';
 import { BackendServices } from 'src/app/services/backend.services';
 import { formatearFechaHoraDescargaMexico, obtenerFechaHoyLocal } from 'src/app/utils/fecha.util';
 
+export interface IndicadorCumplimientoControl {
+  plazo_dias_habiles: number;
+  entregadas_en_tiempo: number;
+  entregadas_fuera_tiempo: number;
+  pendientes_en_plazo: number;
+  pendientes_vencidos: number;
+}
+
+export type AlertaPlazoEstatus = 'amarilla' | 'roja';
+
+export type EstadoPasoTimeline = 'done' | 'current' | 'pending';
+
+export interface PasoTimelineGestion {
+  id: string;
+  etiqueta: string;
+  fechaTexto: string;
+  detalle?: string | null;
+  estado: EstadoPasoTimeline;
+  icono: string;
+}
+
 export interface RegistroControlCapacitacion {
   no: number;
   programado_id?: number;
@@ -32,6 +53,14 @@ export interface RegistroControlCapacitacion {
   entregado_pendiente_acuse?: boolean;
   entregado_pendiente_acuse_por?: string | null;
   entregado_pendiente_acuse_fecha?: string | null;
+  fecha_inicio_plazo_entrega?: string | null;
+  fecha_cierre_plazo_entrega?: string | null;
+  fecha_limite_plazo_entrega?: string | null;
+  cumplimiento_plazo?: string | null;
+  etiqueta_cumplimiento?: string | null;
+  dias_habiles_restantes?: number | null;
+  dias_habiles_usados?: number | null;
+  plazo_dias_habiles?: number | null;
 }
 
 @Component({
@@ -63,7 +92,7 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
   registrosBD: RegistroControlCapacitacion[] = [];
   registrosFiltrados: RegistroControlCapacitacion[] = [];
   empresasUnicas: { id: number; nombre: string }[] = [];
-  historialDescargasSeleccionado: RegistroControlCapacitacion | null = null;
+  historialGestionSeleccionado: RegistroControlCapacitacion | null = null;
   marcandoPendienteAcuse = false;
 
   // Filtros
@@ -73,6 +102,15 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
   filtroMes = '';
   filtroEstatus = '';
   filtroDescarga = '';
+
+  /** Se conserva para el indicador propio del Historial de Gestión (siguiente paso). */
+  indicadorCumplimiento: IndicadorCumplimientoControl = {
+    plazo_dias_habiles: 10,
+    entregadas_en_tiempo: 0,
+    entregadas_fuera_tiempo: 0,
+    pendientes_en_plazo: 0,
+    pendientes_vencidos: 0
+  };
 
   readonly ESTATUS_PENDIENTE_ACUSE = 'Entregado, pendiente de acuse';
 
@@ -153,6 +191,17 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
     } catch (_) { /* estado corrupto */ }
   }
 
+  private actualizarIndicadorCumplimiento(res?: any): void {
+    const ind = res?.indicador_cumplimiento;
+    this.indicadorCumplimiento = {
+      plazo_dias_habiles: Number(ind?.plazo_dias_habiles) || 10,
+      entregadas_en_tiempo: Number(ind?.entregadas_en_tiempo) || 0,
+      entregadas_fuera_tiempo: Number(ind?.entregadas_fuera_tiempo) || 0,
+      pendientes_en_plazo: Number(ind?.pendientes_en_plazo) || 0,
+      pendientes_vencidos: Number(ind?.pendientes_vencidos) || 0
+    };
+  }
+
   cargarRegistros(): void {
     this.loadingRegistros = true;
     this.backendService.obtenerRegistrosControlCapacitacion(this.anioActual)
@@ -161,6 +210,7 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
         (res: any) => {
           this.registrosBD = ((res?.registros || []) as RegistroControlCapacitacion[])
             .map((r, i) => ({ ...r, no: i + 1 }));
+          this.actualizarIndicadorCumplimiento(res);
           this.construirEmpresasUnicas();
           this.filtrarRegistros();
           this.loadingRegistros = false;
@@ -168,6 +218,7 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
         () => {
           this.registrosBD = [];
           this.registrosFiltrados = [];
+          this.actualizarIndicadorCumplimiento(null);
           this.loadingRegistros = false;
         }
       );
@@ -282,6 +333,139 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
     if (val === 'entregado, pendiente de acuse') return 'estatus--pendiente-acuse';
     if (val === 'generadas') return 'estatus--generadas';
     return 'estatus--no-realizadas';
+  }
+
+  /**
+   * Alerta visual junto al estatus (sin cambiar el badge):
+   * - Amarilla: quedan de 3 a 10 días hábiles
+   * - Roja: quedan menos de 3 días hábiles (incluye vencido)
+   */
+  alertaPlazo(registro: RegistroControlCapacitacion | null): AlertaPlazoEstatus | null {
+    if (!registro) return null;
+    const estatus = registro.estatus_acreditaciones || '';
+    const pendienteEntrega = estatus === 'Generadas' || estatus === this.ESTATUS_PENDIENTE_ACUSE;
+    if (!pendienteEntrega || !registro.fecha_inicio_plazo_entrega) return null;
+
+    const dias = registro.dias_habiles_restantes;
+    const diasNum = dias == null ? null : Number(dias);
+    if (diasNum == null || Number.isNaN(diasNum)) {
+      if (registro.cumplimiento_plazo === 'pendiente_fuera_tiempo') return 'roja';
+      return null;
+    }
+    if (diasNum < 3) return 'roja';
+    if (diasNum <= 10) return 'amarilla';
+    return null;
+  }
+
+  titleAlertaPlazo(registro: RegistroControlCapacitacion | null): string {
+    const alerta = this.alertaPlazo(registro);
+    if (!alerta) return '';
+    const dias = registro?.dias_habiles_restantes;
+    const limite = registro?.fecha_limite_plazo_entrega
+      ? this.formatearSoloFecha(registro.fecha_limite_plazo_entrega)
+      : '—';
+    if (alerta === 'roja') {
+      if (dias != null && Number(dias) > 0) {
+        return `Quedan ${dias} día(s) hábil(es). Límite: ${limite}`;
+      }
+      return `Plazo vencido o con menos de 3 días hábiles. Límite: ${limite}`;
+    }
+    return `Quedan ${dias} día(s) hábil(es) (de 3 a 10). Límite: ${limite}`;
+  }
+
+  formatearSoloFecha(valor?: string | null): string {
+    const texto = String(valor || '').trim();
+    const match = texto.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return this.formatearFechaDescarga(valor);
+    return `${match[3]}/${match[2]}/${match[1]}`;
+  }
+
+  pasosTimelineGestion(registro: RegistroControlCapacitacion | null): PasoTimelineGestion[] {
+    if (!registro) return [];
+
+    const estatus = registro.estatus_acreditaciones || '';
+    const tieneGeneradas = !!(registro.fecha_inicio_plazo_entrega
+      || estatus === 'Generadas'
+      || estatus === this.ESTATUS_PENDIENTE_ACUSE
+      || estatus === 'Entregadas');
+    const tienePendienteAcuse = this.tieneRegistroPendienteAcuse(registro)
+      || estatus === this.ESTATUS_PENDIENTE_ACUSE
+      || estatus === 'Entregadas';
+    const tieneEntregadas = !!(registro.fecha_cierre_plazo_entrega || estatus === 'Entregadas');
+
+    const pasosBase: Array<Omit<PasoTimelineGestion, 'estado'> & { completado: boolean }> = [
+      {
+        id: 'no_iniciado',
+        etiqueta: 'No iniciado',
+        fechaTexto: registro.fecha
+          ? `${registro.fecha}${registro.dia ? ' · ' + registro.dia : ''}`
+          : 'Sin fecha',
+        detalle: 'Lanzamiento / programación del curso',
+        icono: 'fa-flag',
+        completado: true
+      },
+      {
+        id: 'generado',
+        etiqueta: 'Generado',
+        fechaTexto: registro.fecha_inicio_plazo_entrega
+          ? this.formatearFechaDescarga(registro.fecha_inicio_plazo_entrega)
+          : (tieneGeneradas ? 'Registrado' : 'Pendiente'),
+        detalle: 'Constancias generadas',
+        icono: 'fa-file-alt',
+        completado: tieneGeneradas
+      },
+      {
+        id: 'pendiente_acuse',
+        etiqueta: 'Entregado, pendiente de acuse',
+        fechaTexto: registro.entregado_pendiente_acuse_fecha
+          ? this.formatearFechaDescarga(registro.entregado_pendiente_acuse_fecha)
+          : (tienePendienteAcuse ? 'Registrado' : 'Pendiente'),
+        detalle: registro.entregado_pendiente_acuse_por
+          ? `Marcado por ${registro.entregado_pendiente_acuse_por}`
+          : 'Entrega documental pendiente de acuse',
+        icono: 'fa-file-signature',
+        completado: tienePendienteAcuse
+      },
+      {
+        id: 'entregado',
+        etiqueta: 'Entregado',
+        fechaTexto: registro.fecha_cierre_plazo_entrega
+          ? this.formatearFechaDescarga(registro.fecha_cierre_plazo_entrega)
+          : (tieneEntregadas ? 'Registrado' : 'Pendiente'),
+        detalle: 'Anexo SP-F-03 firmado / entrega cerrada',
+        icono: 'fa-check-circle',
+        completado: tieneEntregadas
+      }
+    ];
+
+    let currentAsignado = false;
+    return pasosBase.map((paso) => {
+      let estado: EstadoPasoTimeline = 'pending';
+      if (paso.completado) {
+        estado = 'done';
+      } else if (!currentAsignado) {
+        estado = 'current';
+        currentAsignado = true;
+      }
+      return {
+        id: paso.id,
+        etiqueta: paso.etiqueta,
+        fechaTexto: paso.fechaTexto,
+        detalle: paso.detalle,
+        icono: paso.icono,
+        estado
+      };
+    });
+  }
+
+  textoEstadoPaso(estado: EstadoPasoTimeline): string {
+    if (estado === 'done') return 'Completado';
+    if (estado === 'current') return 'Actual';
+    return 'Pendiente';
+  }
+
+  trackByPasoTimeline(_index: number, paso: PasoTimelineGestion): string {
+    return paso.id;
   }
 
   estaPendienteAcuse(registro: RegistroControlCapacitacion | null): boolean {
@@ -463,17 +647,17 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
     this.controlVisorCargando = false;
   }
 
-  abrirHistorialDescargas(registro: RegistroControlCapacitacion): void {
-    this.historialDescargasSeleccionado = registro;
+  abrirHistorialGestion(registro: RegistroControlCapacitacion): void {
+    this.historialGestionSeleccionado = registro;
   }
 
-  cerrarHistorialDescargas(): void {
-    this.historialDescargasSeleccionado = null;
+  cerrarHistorialGestion(): void {
+    this.historialGestionSeleccionado = null;
     this.marcandoPendienteAcuse = false;
   }
 
   alternarPendienteAcuse(): void {
-    const registro = this.historialDescargasSeleccionado;
+    const registro = this.historialGestionSeleccionado;
     if (!registro || !this.puedeAlternarPendienteAcuse(registro) || this.marcandoPendienteAcuse) {
       return;
     }
@@ -504,10 +688,10 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
           });
           this.filtrarRegistros();
 
-          if (this.historialDescargasSeleccionado
-            && Number(this.historialDescargasSeleccionado.programado_id) === programadoId) {
-            this.historialDescargasSeleccionado = {
-              ...this.historialDescargasSeleccionado,
+          if (this.historialGestionSeleccionado
+            && Number(this.historialGestionSeleccionado.programado_id) === programadoId) {
+            this.historialGestionSeleccionado = {
+              ...this.historialGestionSeleccionado,
               estatus_acreditaciones: nuevoEstatus,
               entregado_pendiente_acuse: pendiente,
               entregado_pendiente_acuse_por: por,
