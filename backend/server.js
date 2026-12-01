@@ -22555,7 +22555,7 @@ app.use('/api/empresas/:empresaId/repositorio', createEmpresaRepositorioRouter({
     getPool: () => pool,
     denyEmpresa,
     requireAdmin: requireRepoEmpresaWrite,
-    requireEliminar: requireRootOCalidadSgc,
+    requireEliminar: requireRepoEmpresaWrite,
     handleError,
     obtenerNombreUsuarioAccion
 }));

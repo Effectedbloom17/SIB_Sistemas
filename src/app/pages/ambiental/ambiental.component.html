@@ -125,63 +125,75 @@
                       <div class="ambiental-dist-slide"
                            [class.ambiental-dist-slide--active]="distCarruselSlideActivo.id === 'tiempo'"
                            [attr.aria-hidden]="distCarruselSlideActivo.id !== 'tiempo'">
-                        <ng-container *ngIf="dashTotalAbiertosTiempo > 0; else dashTiempoEmpty">
+                        <ng-container *ngIf="dashTotalTiempo > 0; else dashTiempoEmpty">
                           <div class="ambiental-tiempo-pie">
                             <div class="ambiental-tiempo-pie__stage">
-                              <div class="ambiental-tiempo-pie__track" aria-hidden="true"></div>
-                              <div class="ambiental-tiempo-pie__chart">
-                                <apx-chart *ngIf="tiempoChartReady"
-                                  [series]="tiempoChart.series" [chart]="tiempoChart.chart"
-                                  [labels]="tiempoChart.labels" [colors]="tiempoChart.colors"
-                                  [plotOptions]="tiempoChart.plotOptions" [fill]="tiempoChart.fill"
-                                  [dataLabels]="tiempoChart.dataLabels" [stroke]="tiempoChart.stroke"
-                                  [legend]="tiempoChart.legend" [tooltip]="tiempoChart.tooltip"
-                                  [responsive]="tiempoChart.responsive">
-                                </apx-chart>
-                              </div>
-                              <div class="ambiental-tiempo-pie__center" aria-live="polite">
-                                <strong>{{ tiempoCentroValor }}</strong>
-                                <span>{{ tiempoCentroEtiqueta }}</span>
+                              <div class="ambiental-dash-donut-chart-wrap ambiental-tiempo-pie__chart"
+                                   role="img"
+                                   [attr.aria-label]="'En plazo ' + dashTiempoEnPlazo + ', en desfase ' + dashTiempoEnDesfase"
+                                   [style.--pct-plazo]="dashPctEnPlazo"
+                                   [style.--pct-desfase]="dashPctEnDesfase">
+                                <div class="ambiental-tiempo-pie__ring" aria-hidden="true"></div>
+                                <button type="button"
+                                        class="ambiental-tiempo-pie__hit ambiental-tiempo-pie__hit--plazo"
+                                        [attr.title]="'En plazo: ' + dashTiempoEnPlazo"
+                                        (click)="aplicarFiltroDashboard('cerrado-plazo')"
+                                        (mouseenter)="onTiempoPieHover(0)"
+                                        (mouseleave)="resetTiempoCentro()"
+                                        [disabled]="dashTiempoEnPlazo <= 0"
+                                        aria-label="Filtrar cerrados en plazo"></button>
+                                <button type="button"
+                                        class="ambiental-tiempo-pie__hit ambiental-tiempo-pie__hit--desfase"
+                                        [attr.title]="'En desfase: ' + dashTiempoEnDesfase"
+                                        (click)="aplicarFiltroDashboard('cerrado-desfase')"
+                                        (mouseenter)="onTiempoPieHover(1)"
+                                        (mouseleave)="resetTiempoCentro()"
+                                        [disabled]="dashTiempoEnDesfase <= 0"
+                                        aria-label="Filtrar cerrados en desfase"></button>
+                                <div class="ambiental-donut-center" aria-live="polite">
+                                  <span class="ambiental-donut-center__val">{{ tiempoCentroValor }}</span>
+                                  <span class="ambiental-donut-center__lbl">{{ tiempoCentroEtiqueta }}</span>
+                                </div>
                               </div>
                             </div>
 
                             <div class="ambiental-tiempo-pie__metrics" role="group" aria-label="Detalle tiempo vs desfase">
                               <button type="button"
                                       class="ambiental-tiempo-metric ambiental-tiempo-metric--plazo"
-                                      [class.ambiental-tiempo-metric--active]="filtroDashboardActivo === 'abierto'"
-                                      (click)="aplicarFiltroDashboard('abierto')">
+                                      [class.ambiental-tiempo-metric--active]="filtroDashboardActivo === 'cerrado-plazo'"
+                                      (click)="aplicarFiltroDashboard('cerrado-plazo')">
                                 <span class="ambiental-tiempo-metric__head">
                                   <span class="ambiental-tiempo-metric__icon" aria-hidden="true"><i class="fas fa-clock"></i></span>
                                   <span class="ambiental-tiempo-metric__copy">
                                     <span class="ambiental-tiempo-metric__label">En plazo</span>
-                                    <span class="ambiental-tiempo-metric__sub">Subidos a tiempo</span>
+                                    <span class="ambiental-tiempo-metric__sub">Cerrados a tiempo</span>
                                   </span>
-                                  <span class="ambiental-tiempo-metric__valor">{{ dashAbiertosEnPlazo }}</span>
+                                  <span class="ambiental-tiempo-metric__valor">{{ dashTiempoEnPlazo }}</span>
                                 </span>
                                 <span class="ambiental-tiempo-metric__bar" aria-hidden="true">
                                   <span class="ambiental-tiempo-metric__bar-fill" [style.width.%]="dashPctEnPlazo"></span>
                                 </span>
                                 <span class="ambiental-tiempo-metric__foot">
-                                  <span>{{ dashPctEnPlazo }}% del total abierto</span>
+                                  <span>{{ dashPctEnPlazo }}% del total cerrado</span>
                                 </span>
                               </button>
                               <button type="button"
                                       class="ambiental-tiempo-metric ambiental-tiempo-metric--desfase"
-                                      [class.ambiental-tiempo-metric--active]="filtroDashboardActivo === 'vencidos'"
-                                      (click)="aplicarFiltroDashboard('vencidos')">
+                                      [class.ambiental-tiempo-metric--active]="filtroDashboardActivo === 'cerrado-desfase'"
+                                      (click)="aplicarFiltroDashboard('cerrado-desfase')">
                                 <span class="ambiental-tiempo-metric__head">
                                   <span class="ambiental-tiempo-metric__icon" aria-hidden="true"><i class="fas fa-exclamation-triangle"></i></span>
                                   <span class="ambiental-tiempo-metric__copy">
                                     <span class="ambiental-tiempo-metric__label">En desfase</span>
-                                    <span class="ambiental-tiempo-metric__sub">Fuera de tiempo</span>
+                                    <span class="ambiental-tiempo-metric__sub">Cerrados fuera de tiempo</span>
                                   </span>
-                                  <span class="ambiental-tiempo-metric__valor">{{ dashVencidos }}</span>
+                                  <span class="ambiental-tiempo-metric__valor">{{ dashTiempoEnDesfase }}</span>
                                 </span>
                                 <span class="ambiental-tiempo-metric__bar" aria-hidden="true">
                                   <span class="ambiental-tiempo-metric__bar-fill" [style.width.%]="dashPctEnDesfase"></span>
                                 </span>
                                 <span class="ambiental-tiempo-metric__foot">
-                                  <span>{{ dashPctEnDesfase }}% del total abierto</span>
+                                  <span>{{ dashPctEnDesfase }}% del total cerrado</span>
                                 </span>
                               </button>
                             </div>
@@ -190,7 +202,7 @@
                         <ng-template #dashTiempoEmpty>
                           <div class="ambiental-dash-empty">
                             <i class="fas fa-balance-scale" aria-hidden="true"></i>
-                            <span>Sin trámites abiertos para comparar tiempo vs desfase</span>
+                            <span>Sin trámites cerrados para comparar tiempo vs desfase</span>
                           </div>
                         </ng-template>
                       </div>

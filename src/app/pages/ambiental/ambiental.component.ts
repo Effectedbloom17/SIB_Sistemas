@@ -55,6 +55,11 @@ export interface TramiteAmbiental {
   contestacion_drive_id?: string | null;
   /** 0 = sin contestación, 1 = con contestación */
   tiene_contestacion?: number | boolean | null;
+  /** Última subida en Documental → Documento (YYYY-MM-DD) */
+  ultima_subida_documento?: string | null;
+  total_documentos?: number | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface MetaSpF28 {
@@ -185,24 +190,22 @@ export class AmbientalComponent implements OnInit, OnDestroy {
   filtroResponsable = '';
   filtroSoloVencidos = false;
   filtroSoloEnPlazo = false;
-  filtroDashboardActivo: 'todos' | 'abierto' | 'cerrado' | 'vencidos' = 'todos';
+  filtroDashboardActivo: 'todos' | 'abierto' | 'cerrado' | 'vencidos' | 'cerrado-plazo' | 'cerrado-desfase' = 'todos';
 
   chartsReady = false;
   prioridadChartReady = false;
-  tiempoChartReady = false;
   prioridadChipActivo: AmbientalPrioridadKey | null = null;
   estatusChart: Partial<AmbientalEstatusChartOptions> = {};
-  tiempoChart: Partial<AmbientalEstatusChartOptions> = {};
   prioridadChart: Partial<AmbientalPrioridadChartOptions> = {};
   donutCentroValor: number | string = 0;
   donutCentroEtiqueta = 'Trámites';
   donutCentroPct = 0;
   tiempoCentroValor: number | string = 0;
-  tiempoCentroEtiqueta = 'Abiertos';
+  tiempoCentroEtiqueta = 'Cerrados';
 
   /** Carrusel manual: pastel tiempo/desfase primero, luego distribución por estatus */
   readonly distCarruselSlides: ReadonlyArray<{ id: 'estatus' | 'tiempo'; titulo: string; sub: string }> = [
-    { id: 'tiempo', titulo: 'Tiempo vs desfase', sub: 'Cumplimiento a tiempo frente a fuera de tiempo' },
+    { id: 'tiempo', titulo: 'Tiempo vs desfase', sub: 'Solo trámites cerrados: a tiempo vs fuera de tiempo' },
     { id: 'estatus', titulo: 'Distribución por estatus', sub: 'Cerrados, en plazo y vencidos' }
   ];
   distCarruselIndex = 0;
@@ -331,7 +334,6 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     this.puedeEditar = this.authService.tieneAlgunRol(['root', 'administrador', 'ambiental']);
     this.puedeCrearOficio = !this.authService.esUsuarioEmpresa();
     this.initEstatusChart();
-    this.initTiempoChart();
     this.initPrioridadChart();
     if (!this.embebido) {
       this.aplicarScrollPaginaAmbiental();
@@ -1306,18 +1308,28 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     ];
   }
 
-  get dashTotalAbiertosTiempo(): number {
-    return this.dashAbiertosEnPlazo + this.dashVencidos;
+  /** Cerrados a tiempo (antes o en la fecha límite). Abiertos no cuentan. */
+  get dashTiempoEnPlazo(): number {
+    return this.tramites.filter((t) => this.esCerradoEnPlazo(t)).length;
+  }
+
+  /** Cerrados fuera de tiempo (después de la fecha límite). Abiertos no cuentan. */
+  get dashTiempoEnDesfase(): number {
+    return this.tramites.filter((t) => this.esCerradoEnDesfase(t)).length;
+  }
+
+  get dashTotalTiempo(): number {
+    return this.dashTiempoEnPlazo + this.dashTiempoEnDesfase;
   }
 
   get dashPctEnPlazo(): number {
-    const total = this.dashTotalAbiertosTiempo;
-    return total ? Math.round((this.dashAbiertosEnPlazo / total) * 100) : 0;
+    const total = this.dashTotalTiempo;
+    return total ? Math.round((this.dashTiempoEnPlazo / total) * 100) : 0;
   }
 
   get dashPctEnDesfase(): number {
-    const total = this.dashTotalAbiertosTiempo;
-    return total ? Math.round((this.dashVencidos / total) * 100) : 0;
+    const total = this.dashTotalTiempo;
+    return total ? Math.round((this.dashTiempoEnDesfase / total) * 100) : 0;
   }
 
   get distCarruselSlideActivo(): { id: 'estatus' | 'tiempo'; titulo: string; sub: string } {
@@ -1417,78 +1429,6 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     };
   }
 
-  private initTiempoChart(): void {
-    const self = this;
-    this.tiempoChart = {
-      series: [0, 0],
-      chart: {
-        type: 'donut',
-        height: 236,
-        fontFamily: 'Open Sans, sans-serif',
-        toolbar: { show: false },
-        animations: {
-          enabled: true,
-          speed: 650,
-          animateGradually: { enabled: true, delay: 90 },
-          dynamicAnimation: { enabled: true, speed: 280 }
-        },
-        dropShadow: { enabled: false },
-        events: {
-          dataPointMouseEnter(_e: unknown, _chart: unknown, config: { dataPointIndex: number }) {
-            self.onTiempoPieHover(config.dataPointIndex);
-          },
-          dataPointMouseLeave() {
-            self.resetTiempoCentro();
-          },
-          dataPointSelection(_e: unknown, _chart: unknown, config: { dataPointIndex: number }) {
-            const idx = config.dataPointIndex;
-            self.ngZone.run(() => {
-              if (idx === 0) self.aplicarFiltroDashboard('abierto');
-              else if (idx === 1) self.aplicarFiltroDashboard('vencidos');
-            });
-          }
-        }
-      },
-      labels: ['En plazo', 'En desfase'],
-      colors: ['#2f6b45', '#e4572e'],
-      stroke: { width: 5, colors: ['#ffffff'] },
-      fill: {
-        type: 'solid'
-      },
-      legend: { show: false },
-      dataLabels: {
-        enabled: false
-      },
-      plotOptions: {
-        pie: {
-          startAngle: -135,
-          endAngle: 225,
-          expandOnClick: false,
-          offsetY: 0,
-          customScale: 0.96,
-          donut: {
-            size: '74%',
-            background: 'transparent',
-            labels: { show: false }
-          }
-        }
-      },
-      tooltip: {
-        theme: 'light',
-        fillSeriesColor: false,
-        style: { fontSize: '12px' },
-        y: {
-          formatter: (val: number) => {
-            const total = this.dashTotalAbiertosTiempo || 0;
-            const pct = total ? Math.round((val / total) * 100) : 0;
-            return `${val} trámite${val !== 1 ? 's' : ''} · ${pct}%`;
-          }
-        }
-      },
-      responsive: [{ breakpoint: 480, options: { chart: { height: 210 } } }]
-    };
-  }
-
   private initPrioridadChart(): void {
     const labels = this.prioridadEntregaDefs.map((d) => d.labelCorto);
     const colors = this.prioridadEntregaDefs.map((d) => d.color);
@@ -1580,15 +1520,10 @@ export class AmbientalComponent implements OnInit, OnDestroy {
 
   private actualizarEstatusChart(): void {
     const estatusSeries = [this.dashCerrados, this.dashAbiertosEnPlazo, this.dashVencidos];
-    const tiempoSeries = [this.dashAbiertosEnPlazo, this.dashVencidos];
     const mismaEstatus =
       Array.isArray(this.estatusChart.series) &&
       this.estatusChart.series.length === estatusSeries.length &&
       this.estatusChart.series.every((v, i) => Number(v) === estatusSeries[i]);
-    const mismaTiempo =
-      Array.isArray(this.tiempoChart.series) &&
-      this.tiempoChart.series.length === tiempoSeries.length &&
-      this.tiempoChart.series.every((v, i) => Number(v) === tiempoSeries[i]);
 
     if (!mismaEstatus) {
       this.estatusChart = {
@@ -1596,16 +1531,9 @@ export class AmbientalComponent implements OnInit, OnDestroy {
         series: estatusSeries
       };
     }
-    if (!mismaTiempo) {
-      this.tiempoChart = {
-        ...this.tiempoChart,
-        series: tiempoSeries
-      };
-    }
     this.resetDonutCentro();
     this.resetTiempoCentro();
     this.chartsReady = true;
-    this.tiempoChartReady = true;
     this.actualizarPrioridadChart();
   }
 
@@ -1651,20 +1579,16 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     });
   }
 
-  private resetTiempoCentro(): void {
-    this.ngZone.run(() => {
-      this.tiempoCentroValor = this.dashTotalAbiertosTiempo;
-      this.tiempoCentroEtiqueta = 'Abiertos';
-    });
+  resetTiempoCentro(): void {
+    this.tiempoCentroValor = this.dashTotalTiempo;
+    this.tiempoCentroEtiqueta = 'Cerrados';
   }
 
-  private onTiempoPieHover(index: number): void {
-    this.ngZone.run(() => {
-      const labels = ['En plazo', 'En desfase'];
-      const counts = [this.dashAbiertosEnPlazo, this.dashVencidos];
-      this.tiempoCentroValor = counts[index] ?? 0;
-      this.tiempoCentroEtiqueta = labels[index] || 'Abiertos';
-    });
+  onTiempoPieHover(index: number): void {
+    const labels = ['En plazo', 'En desfase'];
+    const counts = [this.dashTiempoEnPlazo, this.dashTiempoEnDesfase];
+    this.tiempoCentroValor = counts[index] ?? 0;
+    this.tiempoCentroEtiqueta = labels[index] || 'Cerrados';
   }
 
   trackByEmpresaId(_: number, e: EmpresaRegistrada): number {
@@ -1960,7 +1884,9 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     this.aplicarVistaTramitesLocal();
   }
 
-  aplicarFiltroDashboard(tipo: 'todos' | 'abierto' | 'cerrado' | 'vencidos'): void {
+  aplicarFiltroDashboard(
+    tipo: 'todos' | 'abierto' | 'cerrado' | 'vencidos' | 'cerrado-plazo' | 'cerrado-desfase'
+  ): void {
     // Toggle suave: volver a "todos" si se repite el mismo filtro.
     if (tipo !== 'todos' && this.filtroDashboardActivo === tipo) {
       tipo = 'todos';
@@ -1968,7 +1894,13 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     this.filtroDashboardActivo = tipo;
     this.filtroSoloVencidos = tipo === 'vencidos';
     this.filtroSoloEnPlazo = tipo === 'abierto';
-    this.filtroEstatus = tipo === 'cerrado' ? 'cerrado' : tipo === 'abierto' ? 'abierto' : '';
+    if (tipo === 'cerrado' || tipo === 'cerrado-plazo' || tipo === 'cerrado-desfase') {
+      this.filtroEstatus = 'cerrado';
+    } else if (tipo === 'abierto') {
+      this.filtroEstatus = 'abierto';
+    } else {
+      this.filtroEstatus = '';
+    }
     this.paginaTramites = 1;
     this.aplicarVistaTramitesLocal();
   }
@@ -1995,7 +1927,11 @@ export class AmbientalComponent implements OnInit, OnDestroy {
       lista = lista.filter((t) => t.responsable === responsable);
     }
 
-    if (this.filtroSoloVencidos || this.filtroDashboardActivo === 'vencidos') {
+    if (this.filtroDashboardActivo === 'cerrado-plazo') {
+      lista = lista.filter((t) => this.esCerradoEnPlazo(t));
+    } else if (this.filtroDashboardActivo === 'cerrado-desfase') {
+      lista = lista.filter((t) => this.esCerradoEnDesfase(t));
+    } else if (this.filtroSoloVencidos || this.filtroDashboardActivo === 'vencidos') {
       lista = lista.filter((t) => this.esVencido(t));
     } else if (this.filtroSoloEnPlazo) {
       lista = lista.filter((t) => t.estatus === 'abierto' && !this.esVencido(t));
@@ -2245,7 +2181,7 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     if (this.modo === 'control-tramites') {
       this.controlTramitesPanel?.cargarLista();
     } else {
-      this.cargarTramites();
+      this.cargarTramites({ quiet: true });
     }
   }
 
@@ -2676,50 +2612,94 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     return fv < hoy;
   }
 
-  /** Días restantes hasta la fecha límite (negativo = vencido). */
-  diasRestantesFechaLimite(tramite: TramiteAmbiental): number | null {
-    if (!tramite?.fecha_vencimiento) return null;
-    const hoyIso = this.fechaHoyMexicoIso();
-    const hoyMs = new Date(`${hoyIso}T00:00:00`).getTime();
-    const fvMs = new Date(`${tramite.fecha_vencimiento.slice(0, 10)}T00:00:00`).getTime();
-    if (!Number.isFinite(hoyMs) || !Number.isFinite(fvMs)) return null;
-    return Math.round((fvMs - hoyMs) / 86400000);
+  /** Fecha de referencia de cierre (updated_at) en YYYY-MM-DD. */
+  private fechaCierreIso(tramite: TramiteAmbiental): string | null {
+    const raw = String(tramite?.updated_at || '').trim();
+    if (!raw) return null;
+    const iso = raw.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+    const d = new Date(raw);
+    if (!Number.isFinite(d.getTime())) return null;
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(d);
+  }
+
+  /** Cerrado después de su fecha límite → en desfase. */
+  esCerradoEnDesfase(tramite: TramiteAmbiental): boolean {
+    if (!tramite || tramite.estatus !== 'cerrado' || !tramite.fecha_vencimiento) return false;
+    const cierre = this.fechaCierreIso(tramite);
+    if (!cierre) return false;
+    return cierre > tramite.fecha_vencimiento.slice(0, 10);
+  }
+
+  /** Cerrado a tiempo (incluye cerrados sin fecha límite). */
+  esCerradoEnPlazo(tramite: TramiteAmbiental): boolean {
+    if (!tramite || tramite.estatus !== 'cerrado') return false;
+    return !this.esCerradoEnDesfase(tramite);
+  }
+
+  /** Fecha del último documento subido en Documental → Documento. */
+  fechaUltimoDocumento(tramite: TramiteAmbiental): string | null {
+    const directa = String(tramite?.ultima_subida_documento || '').trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(directa)) return directa;
+    // Fallback legacy: si hay drive id pero aún no llega la fecha agregada
+    return null;
   }
 
   /**
-   * Semáforo de fecha límite (solo visual en columna):
-   * - cerrado → negro
-   * - abierto 10–7 días → verde
-   * - abierto 7–3 días → amarillo
-   * - abierto 3–0 días (y vencidos) → rojo
+   * Días restantes para completar la ventana de 10 días desde la última subida documental.
+   * 10 = recién subido; 0 = cumple 10 días; negativo = ya pasó la ventana.
    */
-  semaforoFechaLimite(tramite: TramiteAmbiental): 'verde' | 'amarillo' | 'rojo' | 'negro' | 'neutro' {
-    if (!tramite) return 'neutro';
-    if (tramite.estatus === 'cerrado') return 'negro';
-    if (tramite.estatus !== 'abierto') return 'neutro';
+  diasRestantesEntregaOriginal(tramite: TramiteAmbiental): number | null {
+    const subida = this.fechaUltimoDocumento(tramite);
+    if (!subida) return null;
+    const hoyIso = this.fechaHoyMexicoIso();
+    const hoyMs = new Date(`${hoyIso}T00:00:00`).getTime();
+    const subidaMs = new Date(`${subida}T00:00:00`).getTime();
+    if (!Number.isFinite(hoyMs) || !Number.isFinite(subidaMs)) return null;
+    const diasDesdeSubida = Math.round((hoyMs - subidaMs) / 86400000);
+    return 10 - diasDesdeSubida;
+  }
 
-    const dias = this.diasRestantesFechaLimite(tramite);
-    if (dias == null) return 'neutro';
-    if (dias > 10) return 'neutro';
-    if (dias >= 7) return 'verde';
-    if (dias > 3) return 'amarillo';
+  /**
+   * Semáforo junto al ítem según última subida en Documental → Documento:
+   * - sin documento → gris
+   * - cerrado → negro
+   * - 10 a 7 días restantes (recién subido) → verde
+   * - 7 a 3 días restantes → amarillo
+   * - 3 a 0 días restantes (y vencido de ventana) → rojo
+   */
+  semaforoFechaLimite(tramite: TramiteAmbiental): 'verde' | 'amarillo' | 'rojo' | 'negro' | 'gris' {
+    if (!tramite) return 'gris';
+    if (tramite.estatus === 'cerrado') return 'negro';
+    if (tramite.estatus !== 'abierto') return 'gris';
+
+    const dias = this.diasRestantesEntregaOriginal(tramite);
+    if (dias == null) return 'gris';
+    if (dias > 10) return 'gris';
+    if (dias >= 7 && dias <= 10) return 'verde';
+    if (dias > 3 && dias < 7) return 'amarillo';
     return 'rojo';
   }
 
   tituloSemaforoFechaLimite(tramite: TramiteAmbiental): string | null {
-    if (!tramite?.fecha_vencimiento) return null;
+    if (!tramite) return null;
     if (tramite.estatus === 'cerrado') return 'Cerrado';
-    if (tramite.estatus !== 'abierto') return null;
+    if (tramite.estatus !== 'abierto') return 'Sin semáforo';
 
-    const dias = this.diasRestantesFechaLimite(tramite);
-    if (dias == null) return null;
+    const subida = this.fechaUltimoDocumento(tramite);
+    if (!subida) return 'Sin documento subido (Documental → Documento)';
+
+    const dias = this.diasRestantesEntregaOriginal(tramite);
+    if (dias == null) return 'Sin documento subido (Documental → Documento)';
+    const fechaTxt = this.formatearFechaDocumento(subida);
     if (dias < 0) {
       const n = Math.abs(dias);
-      return `Vencido hace ${n} día${n === 1 ? '' : 's'}`;
+      return `Documento ${fechaTxt} · ventana de 10 días vencida hace ${n} día${n === 1 ? '' : 's'}`;
     }
-    if (dias === 0) return 'Vence hoy';
-    if (dias === 1) return 'Vence mañana';
-    return `Quedan ${dias} días`;
+    if (dias === 0) return `Documento ${fechaTxt} · hoy se cumplen 10 días · entrega de original`;
+    if (dias <= 3) return `Documento ${fechaTxt} · quedan ${dias} día${dias === 1 ? '' : 's'} · rojo`;
+    if (dias < 7) return `Documento ${fechaTxt} · quedan ${dias} días · amarillo`;
+    return `Documento ${fechaTxt} · quedan ${dias} días · verde`;
   }
 
   formatearFecha(fecha: string | null): string {

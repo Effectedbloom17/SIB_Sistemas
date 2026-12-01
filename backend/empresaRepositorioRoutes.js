@@ -34,7 +34,7 @@ function createEmpresaRepositorioRouter({
     obtenerNombreUsuarioAccion
 }) {
     // requireAdmin aquí incluye root, administrador, PC, SGC, Ambiental y RRHH.
-    // requireEliminar: solo root o Calidad (si no se pasa, se reutiliza requireAdmin).
+    // requireEliminar: mismos roles de escritura del repositorio (si no se pasa, requireAdmin).
     const puedeEliminar = typeof requireEliminar === 'function' ? requireEliminar : requireAdmin;
     const router = express.Router({ mergeParams: true });
 
