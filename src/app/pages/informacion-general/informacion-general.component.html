@@ -612,6 +612,12 @@
             </div>
 
             <div class="entrega-doc-historial-body">
+              <div class="entrega-doc-historial-tools">
+                <button type="button" class="entrega-doc-historial-interactivo-btn" (click)="abrirFormatoInteractivoEntrega()">
+                  <i class="fas" [ngClass]="esPerfilAdmin ? 'fa-edit' : 'fa-eye'" aria-hidden="true"></i>
+                  <span>{{ esPerfilAdmin ? 'Formato interactivo' : 'Ver formato' }}</span>
+                </button>
+              </div>
               <input #fileInputAgregarEntregaDocHistorial type="file" accept="application/pdf,image/jpeg,image/png" style="display:none"
                 [disabled]="entregaDocHistorialSubiendo" (change)="onAgregarEntregaDocHistorialSeleccionado($event)">
 
@@ -1136,6 +1142,187 @@
       </div>
 
     </div>
+  </div>
+</div>
+
+<div class="spf03-overlay" *ngIf="mostrarFormatoInteractivoEntrega" role="dialog" aria-modal="true" aria-labelledby="spf03-titulo">
+  <div class="spf03-overlay__backdrop" (click)="cerrarFormatoInteractivoEntrega()"></div>
+  <div class="spf03-sheet" (click)="$event.stopPropagation()">
+    <div class="spf03-sheet__bar">
+      <button type="button" class="spf03-sheet__back" (click)="cerrarFormatoInteractivoEntrega()"
+        [disabled]="entregaInteractivaGuardando || entregaInteractivaGenerando || entregaInteractivaAutorizando">
+        <i class="fas fa-arrow-left" aria-hidden="true"></i>
+        <span>Volver</span>
+      </button>
+      <div class="spf03-sheet__actions">
+        <button type="button" class="spf03-btn spf03-btn--ghost" *ngIf="!entregaVistaFormato"
+          (click)="abrirVistaFormatoEntrega()" [disabled]="entregaInteractivaCargando">
+          <i class="fas fa-eye" aria-hidden="true"></i>
+          <span>Vista de formato</span>
+        </button>
+        <button type="button" class="spf03-btn spf03-btn--ghost" *ngIf="entregaVistaFormato" (click)="cerrarVistaFormatoEntrega()">
+          <i class="fas fa-pen" aria-hidden="true"></i>
+          <span>Volver al formato</span>
+        </button>
+        <button type="button" class="spf03-btn spf03-btn--ghost" *ngIf="esPerfilAdmin && !entregaVistaFormato" (click)="guardarFormatoInteractivoEntrega()"
+          [disabled]="entregaInteractivaCargando || entregaInteractivaGuardando || entregaInteractivaGenerando || entregaInteractivaAutorizando">
+          <i class="fas" [ngClass]="entregaInteractivaGuardando ? 'fa-spinner fa-spin' : 'fa-save'" aria-hidden="true"></i>
+          <span>{{ entregaInteractivaGuardando ? 'Guardando' : 'Guardar' }}</span>
+        </button>
+        <button type="button" class="spf03-btn spf03-btn--solid" *ngIf="esPerfilAdmin && !entregaVistaFormato" (click)="generarFormatoInteractivoEntrega()"
+          title="Se abre al momento para imprimir o guardar. No se almacena en la plataforma."
+          [disabled]="entregaInteractivaCargando || entregaInteractivaGuardando || entregaInteractivaGenerando || entregaInteractivaAutorizando">
+          <i class="fas" [ngClass]="entregaInteractivaGenerando ? 'fa-spinner fa-spin' : 'fa-file-pdf'" aria-hidden="true"></i>
+          <span>{{ entregaInteractivaGenerando ? 'Generando' : 'Generar PDF' }}</span>
+        </button>
+      </div>
+    </div>
+
+    <header class="spf03-masthead">
+      <div class="spf03-masthead__brand">
+        <img class="spf03-masthead__logo" src="assets/img/logo_biznaga.png" alt="Biznaga">
+      </div>
+      <div class="spf03-masthead__body">
+        <div class="spf03-masthead__center">
+          <p class="spf03-masthead__clause">Sistema de gestión de calidad [8.6]</p>
+          <h3 id="spf03-titulo" class="spf03-masthead__title">Control de entrega de documentos</h3>
+        </div>
+        <aside class="spf03-masthead__meta" aria-label="Control documental">
+          <div class="spf03-masthead__meta-row"><em>Código</em><strong>SP-F-03</strong></div>
+          <div class="spf03-masthead__meta-row"><em>Revisión</em><strong>01</strong></div>
+          <div class="spf03-masthead__meta-row"><em>Fecha de rev.</em><strong>08-10-25</strong></div>
+        </aside>
+      </div>
+    </header>
+
+    <div class="spf03-loading" *ngIf="entregaInteractivaCargando">
+      <i class="fas fa-spinner fa-spin" aria-hidden="true"></i>
+      <span>Cargando formato...</span>
+    </div>
+
+    <form class="spf03-form" *ngIf="!entregaInteractivaCargando && !entregaVistaFormato" (ngSubmit)="$event.preventDefault()">
+      <label class="spf03-field">
+        <span>Nombre de la empresa</span>
+        <input type="text" name="spf03Empresa" [value]="entregaInteractiva.nombreEmpresa" readonly tabindex="-1" autocomplete="off">
+      </label>
+      <label class="spf03-field">
+        <span>Fecha de entrega de documento(s)</span>
+        <input type="date" name="spf03Fecha" [(ngModel)]="entregaInteractiva.fechaEntrega" [readonly]="!esPerfilAdmin">
+      </label>
+      <label class="spf03-field">
+        <span>Nombre completo de la persona que entrega</span>
+        <input type="text" name="spf03Entrega" [(ngModel)]="entregaInteractiva.personaEntrega" autocomplete="name" [readonly]="!esPerfilAdmin">
+      </label>
+
+      <section class="spf03-block" aria-labelledby="spf03-materiales">
+        <h4 id="spf03-materiales">Documento(s) o material(es) entregados</h4>
+        <div class="spf03-table-wrap">
+          <table class="spf03-table">
+            <thead>
+              <tr>
+                <th scope="col">Item</th>
+                <th scope="col">Descripción</th>
+                <th *ngIf="esPerfilAdmin" class="spf03-table__acciones" scope="col"><span class="sr-only">Acciones</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let _item of entregaInteractiva.items; let i = index; trackBy: trackByIndiceEntrega">
+                <th scope="row">{{ i + 1 }}</th>
+                <td>
+                  <textarea
+                    class="spf03-area spf03-area--item"
+                    appAutoResize
+                    [appAutoResizeRefresh]="entregaInteractivaAutosizeTick"
+                    [appAutoResizeMinHeight]="34"
+                    rows="2"
+                    [name]="'spf03Item' + i"
+                    [(ngModel)]="entregaInteractiva.items[i]"
+                    [ngModelOptions]="{ standalone: true }"
+                    [readonly]="!esPerfilAdmin"
+                    maxlength="2000"
+                    placeholder="Descripción del documento o material"></textarea>
+                </td>
+                <td *ngIf="esPerfilAdmin" class="spf03-table__acciones">
+                  <button type="button" class="spf03-item-quitar" (click)="quitarItemEntrega(i)"
+                    [disabled]="entregaInteractiva.items.length <= 1"
+                    [attr.aria-label]="'Quitar ítem ' + (i + 1)" title="Quitar">
+                    <i class="fas fa-trash-alt" aria-hidden="true"></i>
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <button type="button" class="spf03-btn spf03-btn--ghost spf03-item-agregar" *ngIf="esPerfilAdmin"
+          (click)="agregarItemEntrega()" [disabled]="!puedeAgregarItemEntrega">
+          <i class="fas fa-plus" aria-hidden="true"></i>
+          <span>Agregar material</span>
+        </button>
+      </section>
+
+      <label class="spf03-field">
+        <span>Observaciones</span>
+        <textarea
+          class="spf03-area spf03-area--obs"
+          name="spf03Obs"
+          appAutoResize
+          [appAutoResizeRefresh]="entregaInteractivaAutosizeTick"
+          rows="3"
+          [(ngModel)]="entregaInteractiva.observaciones"
+          [readonly]="!esPerfilAdmin"></textarea>
+      </label>
+
+      <section class="spf03-firma" aria-label="Persona que recibe">
+        <label class="spf03-field">
+          <span>Nombre de la persona que recibe</span>
+          <input type="text" name="spf03Recibe" [(ngModel)]="entregaInteractiva.personaRecibe" autocomplete="name" [readonly]="!esPerfilAdmin">
+        </label>
+
+        <div class="spf03-firma-acciones" *ngIf="esPerfilAdmin && !entregaFirmaEditando && !entregaFirmaPixelada">
+          <button type="button" class="spf03-btn spf03-btn--solid" (click)="abrirPanelFirmaEntrega()">
+            <i class="fas fa-signature" aria-hidden="true"></i>
+            <span>Firmar documento</span>
+          </button>
+        </div>
+
+        <div class="spf03-lienzo-caja" *ngIf="esPerfilAdmin && entregaFirmaEditando">
+          <canvas #spf03Lienzo class="spf03-lienzo" aria-label="Dibujar la firma de quien recibe"
+            (pointerdown)="iniciarTrazoFirma($event)"
+            (pointermove)="trazarFirma($event)"
+            (pointerup)="soltarTrazoFirma($event)"
+            (pointercancel)="soltarTrazoFirma($event)"
+            (pointerleave)="soltarTrazoFirma($event)"></canvas>
+          <div class="spf03-lienzo-acciones">
+            <button type="button" class="spf03-btn spf03-btn--ghost" (click)="cerrarPanelFirmaEntrega()"
+              [disabled]="entregaInteractivaAutorizando">Cancelar</button>
+            <button type="button" class="spf03-btn spf03-btn--ghost" (click)="limpiarLienzoFirma()"
+              [disabled]="entregaInteractivaAutorizando">Limpiar</button>
+            <button type="button" class="spf03-btn spf03-btn--solid" (click)="autorizarFirmaEntrega()"
+              [disabled]="entregaInteractivaAutorizando || entregaInteractivaGuardando">
+              <i class="fas" [ngClass]="entregaInteractivaAutorizando ? 'fa-spinner fa-spin' : 'fa-signature'" aria-hidden="true"></i>
+              <span>{{ entregaInteractivaAutorizando ? 'Autorizando' : 'Autorizar firma' }}</span>
+            </button>
+          </div>
+          <p class="spf03-firma-nota">La firma se cifra con tu contraseña de firmas. Si este dispositivo ya la recuerda, no se vuelve a pedir.</p>
+        </div>
+
+        <div class="spf03-firma-vista" *ngIf="!entregaFirmaEditando && entregaFirmaPixelada">
+          <img [src]="entregaFirmaPixelada" alt="Firma protegida">
+          <p class="spf03-firma-nota">Firma registrada. En pantalla se muestra pixelada.</p>
+        </div>
+
+        <div class="spf03-firma__linea" *ngIf="!entregaFirmaEditando && !entregaFirmaPixelada" aria-hidden="true"></div>
+        <p class="spf03-firma__leyenda">Nombre y firma de la persona que recibe</p>
+      </section>
+    </form>
+
+    <section class="spf03-vista" *ngIf="entregaVistaFormato" aria-label="Vista de formato">
+      <div class="spf03-loading" *ngIf="entregaVistaCargando">
+        <i class="fas fa-spinner fa-spin" aria-hidden="true"></i>
+        <span>Armando la plantilla...</span>
+      </div>
+      <iframe *ngIf="entregaVistaUrl" class="spf03-vista__pdf" [src]="entregaVistaUrl" title="SP-F-03 desde la plantilla"></iframe>
+    </section>
   </div>
 </div>
 
