@@ -143,6 +143,12 @@ Ejemplo: **Cursos de hoy** + **Próximos cursos**.
 - Barra del curso: volver + nombre legible; meta en máx. 2 líneas.
 - Acciones (**Agregar básicos…**, **Asignar documento**): **una debajo de otra,
   a lo ancho** (no amontonadas en wrap raro).
+- Entrega de documentos (SP-F-03): **Formato interactivo** a lo ancho. El formato
+  abre a pantalla completa; Volver es icono; Vista de formato, Guardar y Generar
+  PDF van en la misma fila. Firmar documento abre el lienzo; Cancelar, Limpiar
+  y Autorizar firma van juntos. Materiales: una fila al inicio y **Agregar
+  material** a lo ancho; quitar en icono. Encabezado olivo; en teléfono el logo
+  a la izquierda y, junto a él, código, revisión y fecha cada uno al lado de su número.
 - Documentos principales / complementarios: **3 por fila** (o **2** bajo ~380px);
   tarjetas compactas; acciones en icono; animación de entrada corta.
 
@@ -653,7 +659,7 @@ Respetar `prefers-reduced-motion` cuando ya exista en el componente.
 | `/empleados-empresa` | Filtros en fila; cuadros 2/fila; sheet de detalle |
 | `/` Catálogo / Categorías de cursos | 2 categorías por fila; tipografía legible; Gestionar a lo ancho; búsqueda 2/fila |
 | Cursos por categoría (`cursosbiz`) | 2 cursos por fila; búsqueda a lo ancho; tipografía legible |
-| Información General (docs del curso) | Hero con aire; botones a lo ancho; docs 3/fila (2 si angosto) |
+| Información General (docs del curso) | Hero con aire; botones a lo ancho; docs 3/fila (2 si angosto); SP-F-03 interactivo a lo ancho |
 | `/control-capacitacion` | Hero; botones en misma fila; filtros 2×2; tabla con scroll lateral |
 | `/asig-curso` | Form compacto: horario 1 fila; empresa/instructor juntos; botones misma fila |
 | `/curso-activos` | Filtros 2 en fila; tabla con scroll lateral; fecha sin romper línea |

@@ -10910,7 +10910,10 @@ async function generarReporteSaludSlides(datos) {
  */
 async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
     const templateId = String(params.templateId || '').trim();
-    const nombreArchivo = String(params.nombreArchivo || 'SP-F-03 Control de entrega de documentos').trim();
+    const efimero = params.efimero === true;
+    const nombreArchivo = efimero
+        ? `_tmp_spf03_${Date.now()}`
+        : String(params.nombreArchivo || 'SP-F-03 Control de entrega de documentos').trim();
     const carpetaDestinoId = String(params.carpetaDestinoId || ROOT_FOLDER_ID).trim();
     const datos = params.datos || {};
 
@@ -11031,18 +11034,21 @@ async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
         );
     }
 
-    // 2) Intentar dejar el documento visible por enlace
-    try {
-        await drive.permissions.create({
-            fileId: documentId,
-            requestBody: {
-                role: 'writer',
-                type: 'anyone',
-                allowFileDiscovery: false
-            }
-        });
-    } catch (permErr) {
-        console.warn('[WARN] No se pudo asignar permiso por enlace al SP-F-03:', permErr?.message || permErr);
+    // 2) El documento que se conserva en el curso queda visible por enlace.
+    // La copia efímera del PDF no se publica.
+    if (!efimero) {
+        try {
+            await drive.permissions.create({
+                fileId: documentId,
+                requestBody: {
+                    role: 'writer',
+                    type: 'anyone',
+                    allowFileDiscovery: false
+                }
+            });
+        } catch (permErr) {
+            console.warn('[WARN] No se pudo asignar permiso por enlace al SP-F-03:', permErr?.message || permErr);
+        }
     }
 
     // 3) Leer estructura del documento para autollenado por índices
@@ -11095,6 +11101,22 @@ async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
     const remplazos = [];
     const camposAplicados = new Set();
 
+    const encolarTextoCelda = (cell, text, { permitirVacio = false } = {}) => {
+        const valor = String(text || '').trim();
+        if (!cell || (!valor && !permitirVacio)) return;
+        const textoFinal = valor || ' ';
+        const rango = obtenerRangoEditableCelda(cell);
+        if (rango) {
+            remplazos.push({ ...rango, text: textoFinal });
+            return;
+        }
+        // Celdas con solo salto de línea: se inserta el texto completo antes del \\n.
+        const startIndex = Number(cell?.content?.[0]?.startIndex);
+        if (Number.isFinite(startIndex)) {
+            remplazos.push({ startIndex, endIndex: startIndex, text: textoFinal });
+        }
+    };
+
     // 3.1) Localizar líneas de encabezado para empresa/fecha/persona
     for (const element of bodyContent) {
         if (!element?.paragraph || !Number.isFinite(Number(element.startIndex)) || !Number.isFinite(Number(element.endIndex))) {
@@ -11122,39 +11144,75 @@ async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
         camposAplicados.add(campo.key);
     }
 
-    // 3.2) Localizar tabla de "DOCUMENTO(S) O MATERIAL (ES) ENTREGADOS" y llenar ítems 1 y 2
-    const tablaObjetivo = bodyContent.find((element) => {
-        if (!element?.table?.tableRows) return false;
-        const rows = element.table.tableRows;
-        for (const row of rows) {
+    // La plantilla del sistema guarda empresa, fecha y persona en celdas, no en párrafos sueltos.
+    for (const element of bodyContent) {
+        if (!element?.table?.tableRows) continue;
+        for (const row of element.table.tableRows) {
             for (const cell of (row?.tableCells || [])) {
-                const text = normalizarTexto(extraerTextoCelda(cell));
-                if (text.includes('documento') && text.includes('material') && text.includes('entregados')) {
-                    return true;
-                }
+                const textoNormalizado = normalizarTexto(extraerTextoCelda(cell));
+                if (!textoNormalizado) continue;
+                const campo = campos.find((c) => !camposAplicados.has(c.key)
+                    && c.needles.some((needle) => textoNormalizado.includes(normalizarTexto(needle))));
+                if (!campo) continue;
+                const rango = obtenerRangoEditableCelda(cell);
+                if (!rango) continue;
+                remplazos.push({
+                    startIndex: rango.startIndex,
+                    endIndex: rango.endIndex,
+                    text: `${campo.etiqueta} ${campo.valor}`
+                });
+                camposAplicados.add(campo.key);
             }
         }
-        return false;
-    });
+    }
 
-    if (tablaObjetivo?.table?.tableRows?.length >= 3) {
-        const items = [
+    const itemsExplicitos = Array.isArray(datos.items);
+    const itemsMateriales = (itemsExplicitos
+        ? datos.items.map((item) => String(item ?? '').trim())
+        : [
             String(datos.item1 || 'Entrega de constancias').trim(),
             String(datos.item2 || 'Entrega de DC-3').trim()
-        ];
+        ]
+    ).filter((item) => !!item).slice(0, 20);
+    const itemsParaTabla = itemsMateriales.length ? itemsMateriales : [' '];
 
-        for (let idx = 0; idx < items.length; idx++) {
-            const row = tablaObjetivo.table.tableRows[idx + 1]; // fila 0 = encabezado
-            const celdas = row?.tableCells || [];
-            const celdaDescripcion = celdas[1] || celdas[celdas.length - 1] || null;
-            const rango = obtenerRangoEditableCelda(celdaDescripcion);
-            if (!rango) continue;
+    // Compactar observaciones: la plantilla trae varios renglones vacíos que empujan la firma a la 2.ª hoja.
+    for (let i = 0; i < bodyContent.length; i++) {
+        const element = bodyContent[i];
+        if (!element?.paragraph) continue;
+        const texto = normalizarTexto(extraerTextoParrafo(element.paragraph));
+        if (!texto.startsWith('observaciones')) continue;
+        for (let j = i + 1; j < bodyContent.length; j++) {
+            const siguiente = bodyContent[j];
+            if (!siguiente?.table?.tableRows?.length) continue;
+            const celda = siguiente.table.tableRows[0]?.tableCells?.[0] || null;
+            encolarTextoCelda(celda, String(datos.observaciones || '').trim() || ' ', { permitirVacio: true });
+            break;
+        }
+        break;
+    }
 
-            remplazos.push({
-                startIndex: rango.startIndex,
-                endIndex: rango.endIndex,
-                text: items[idx]
-            });
+    const personaRecibe = String(datos.personaRecibe || '').trim();
+    if (personaRecibe) {
+        const needleRecibe = normalizarTexto('nombre y firma de la persona que recibe');
+        for (let i = 0; i < bodyContent.length; i++) {
+            const element = bodyContent[i];
+            if (!element?.paragraph) continue;
+            const texto = normalizarTexto(extraerTextoParrafo(element.paragraph));
+            if (!texto.includes(needleRecibe)) continue;
+            for (let j = i - 1; j >= 0; j--) {
+                const previo = bodyContent[j];
+                if (!previo?.paragraph) continue;
+                const textoPrevio = extraerTextoParrafo(previo.paragraph).trim();
+                if (!textoPrevio) continue;
+                const startIndex = Number(previo.startIndex);
+                const endIndex = Number(previo.endIndex) - 1;
+                if (endIndex > startIndex) {
+                    remplazos.push({ startIndex, endIndex, text: personaRecibe });
+                }
+                break;
+            }
+            break;
         }
     }
 
@@ -11164,14 +11222,16 @@ async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
         const ordered = [...remplazos].sort((a, b) => b.startIndex - a.startIndex);
 
         for (const reemplazo of ordered) {
-            requests.push({
-                deleteContentRange: {
-                    range: {
-                        startIndex: reemplazo.startIndex,
-                        endIndex: reemplazo.endIndex
+            if (reemplazo.endIndex > reemplazo.startIndex) {
+                requests.push({
+                    deleteContentRange: {
+                        range: {
+                            startIndex: reemplazo.startIndex,
+                            endIndex: reemplazo.endIndex
+                        }
                     }
-                }
-            });
+                });
+            }
             requests.push({
                 insertText: {
                     location: { index: reemplazo.startIndex },
@@ -11186,7 +11246,11 @@ async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
         });
     }
 
-    // 5) Obtener metadata final para respuesta
+    // 5) Tras el primer llenado, los índices se mueven: se localiza de nuevo la tabla
+    // y solo se dejan las filas con material capturado en plataforma.
+    await ajustarFilasMaterialesEntrega(docsApi, documentId, itemsParaTabla);
+
+    // 6) Obtener metadata final para respuesta
     const finalInfo = await drive.files.get({
         fileId: documentId,
         fields: 'id,name,webViewLink,webContentLink,mimeType'
@@ -11200,6 +11264,309 @@ async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
         webContentLink: finalInfo?.data?.webContentLink || null,
         editorUrl: `https://docs.google.com/document/d/${documentId}/edit`
     };
+}
+
+function localizarTablaMaterialesEntrega(body = []) {
+    for (let i = 0; i < body.length; i += 1) {
+        const element = body[i];
+        if (element?.paragraph) {
+            const texto = String(
+                (element.paragraph.elements || []).map((el) => el.textRun?.content || '').join('')
+            )
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase();
+            if (texto.includes('documento') && texto.includes('material') && texto.includes('entregados')) {
+                for (let j = i + 1; j < body.length; j += 1) {
+                    if (body[j]?.table?.tableRows?.length >= 2) return body[j];
+                }
+            }
+        }
+        if (element?.table?.tableRows?.length >= 2) {
+            const header = element.table.tableRows[0]?.tableCells || [];
+            const texto = header.map((cell) => (cell.content || [])
+                .map((c) => (c.paragraph?.elements || []).map((e) => e.textRun?.content || '').join(''))
+                .join('')).join(' ')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase();
+            if (texto.includes('item') && texto.includes('descrip')) return element;
+        }
+    }
+    return null;
+}
+
+async function ajustarFilasMaterialesEntrega(docsApi, documentId, itemsEntrada = []) {
+    const items = (Array.isArray(itemsEntrada) ? itemsEntrada : [])
+        .map((item) => String(item || '').trim())
+        .filter((item) => !!item)
+        .slice(0, 20);
+    const lista = items.length ? items : [' '];
+    const necesarias = lista.length;
+
+    let doc = await docsApi.documents.get({ documentId });
+    let body = Array.isArray(doc?.data?.body?.content) ? doc.data.body.content : [];
+    let tabla = localizarTablaMaterialesEntrega(body);
+    if (!tabla?.table?.tableRows) return;
+
+    let tableStartIndex = Number(tabla.startIndex);
+    let filasActuales = Math.max(0, (tabla.table.tableRows.length || 1) - 1);
+
+    if (filasActuales > necesarias) {
+        const deletes = [];
+        for (let rowIndex = filasActuales; rowIndex > necesarias; rowIndex -= 1) {
+            deletes.push({
+                deleteTableRow: {
+                    tableCellLocation: {
+                        tableStartLocation: { index: tableStartIndex },
+                        rowIndex
+                    }
+                }
+            });
+        }
+        await docsApi.documents.batchUpdate({
+            documentId,
+            requestBody: { requests: deletes }
+        });
+        filasActuales = necesarias;
+    }
+
+    while (filasActuales < necesarias) {
+        await docsApi.documents.batchUpdate({
+            documentId,
+            requestBody: {
+                requests: [{
+                    insertTableRow: {
+                        tableCellLocation: {
+                            tableStartLocation: { index: tableStartIndex },
+                            rowIndex: Math.max(1, filasActuales)
+                        },
+                        insertBelow: true
+                    }
+                }]
+            }
+        });
+        filasActuales += 1;
+        doc = await docsApi.documents.get({ documentId });
+        body = Array.isArray(doc?.data?.body?.content) ? doc.data.body.content : [];
+        tabla = localizarTablaMaterialesEntrega(body);
+        if (!tabla?.table?.tableRows) return;
+        tableStartIndex = Number(tabla.startIndex);
+        filasActuales = Math.max(0, (tabla.table.tableRows.length || 1) - 1);
+    }
+
+    doc = await docsApi.documents.get({ documentId });
+    body = Array.isArray(doc?.data?.body?.content) ? doc.data.body.content : [];
+    tabla = localizarTablaMaterialesEntrega(body);
+    if (!tabla?.table?.tableRows) return;
+
+    const remplazos = [];
+    const encolar = (cell, text) => {
+        if (!cell) return;
+        const valor = String(text || '').trim() || ' ';
+        const content = Array.isArray(cell.content) ? cell.content : [];
+        const startIndex = Number(content[0]?.startIndex);
+        const endIndexRaw = Number(content[content.length - 1]?.endIndex || 0);
+        const endIndex = endIndexRaw - 1;
+        if (!Number.isFinite(startIndex)) return;
+        if (Number.isFinite(endIndex) && endIndex > startIndex) {
+            remplazos.push({ startIndex, endIndex, text: valor });
+        } else {
+            remplazos.push({ startIndex, endIndex: startIndex, text: valor });
+        }
+    };
+
+    const filasDatos = tabla.table.tableRows.slice(1);
+    for (let idx = 0; idx < Math.min(filasDatos.length, necesarias); idx += 1) {
+        const celdas = filasDatos[idx]?.tableCells || [];
+        encolar(celdas[0], String(idx + 1));
+        encolar(celdas[1] || celdas[celdas.length - 1], lista[idx] || ' ');
+    }
+
+    if (!remplazos.length) return;
+    const requests = [];
+    for (const reemplazo of [...remplazos].sort((a, b) => b.startIndex - a.startIndex)) {
+        if (reemplazo.endIndex > reemplazo.startIndex) {
+            requests.push({
+                deleteContentRange: {
+                    range: {
+                        startIndex: reemplazo.startIndex,
+                        endIndex: reemplazo.endIndex
+                    }
+                }
+            });
+        }
+        requests.push({
+            insertText: {
+                location: { index: reemplazo.startIndex },
+                text: reemplazo.text
+            }
+        });
+    }
+    await docsApi.documents.batchUpdate({
+        documentId,
+        requestBody: { requests }
+    });
+}
+
+async function compactarDocumentoEntregaSpf03(documentId) {
+    const docsApi = google.docs({ version: 'v1', auth: _driveAuthClient });
+    await docsApi.documents.batchUpdate({
+        documentId,
+        requestBody: {
+            requests: [
+                {
+                    updateDocumentStyle: {
+                        documentStyle: {
+                            marginTop: { magnitude: 36, unit: 'PT' },
+                            marginBottom: { magnitude: 36, unit: 'PT' },
+                            marginLeft: { magnitude: 54, unit: 'PT' },
+                            marginRight: { magnitude: 54, unit: 'PT' }
+                        },
+                        fields: 'marginTop,marginBottom,marginLeft,marginRight'
+                    }
+                }
+            ]
+        }
+    });
+}
+
+async function insertarFirmaEnEntregaDocumentos(documentId, imageUrl) {
+    const docsApi = google.docs({ version: 'v1', auth: _driveAuthClient });
+    const doc = await docsApi.documents.get({ documentId });
+    const body = Array.isArray(doc?.data?.body?.content) ? doc.data.body.content : [];
+    const normalizar = (value) => String(value || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+    let index = null;
+    let endLinea = null;
+    for (let i = 0; i < body.length; i += 1) {
+        const element = body[i];
+        if (!element?.paragraph?.elements) continue;
+        const texto = element.paragraph.elements.map((el) => String(el?.textRun?.content || '')).join('');
+        if (!normalizar(texto).includes('nombre y firma de la persona que recibe')) continue;
+        for (let j = i - 1; j >= 0; j -= 1) {
+            if (body[j]?.paragraph && Number.isFinite(Number(body[j].startIndex))) {
+                index = Number(body[j].startIndex);
+                endLinea = Number(body[j].endIndex) - 1;
+                break;
+            }
+        }
+        if (!Number.isFinite(index)) index = Number(element.startIndex);
+        break;
+    }
+    if (!Number.isFinite(index)) return;
+    const requests = [];
+    if (Number.isFinite(endLinea) && endLinea > index) {
+        requests.push({
+            deleteContentRange: {
+                range: { startIndex: index, endIndex: endLinea }
+            }
+        });
+    }
+    requests.push(
+        {
+            insertInlineImage: {
+                location: { index },
+                uri: imageUrl,
+                objectSize: {
+                    height: { magnitude: 36, unit: 'PT' },
+                    width: { magnitude: 120, unit: 'PT' }
+                }
+            }
+        },
+        {
+            insertText: {
+                location: { index: index + 1 },
+                text: '\n'
+            }
+        }
+    );
+    await docsApi.documents.batchUpdate({
+        documentId,
+        requestBody: { requests }
+    });
+}
+
+async function forzarPdfEntregaUnaHoja(pdfBuffer) {
+    const { PDFDocument } = require('pdf-lib');
+    const origen = await PDFDocument.load(pdfBuffer);
+    if (origen.getPageCount() <= 1) return Buffer.from(pdfBuffer);
+
+    const destino = await PDFDocument.create();
+    const letterW = 612;
+    const letterH = 792;
+    const pagina = destino.addPage([letterW, letterH]);
+    const embedded = await destino.embedPages(origen.getPages());
+    const margen = 12;
+    const usableW = letterW - margen * 2;
+    const usableH = letterH - margen * 2;
+    const totalH = embedded.reduce((acc, p) => acc + p.height, 0);
+    const maxW = Math.max(...embedded.map((p) => p.width));
+    const escala = Math.min(usableW / maxW, usableH / totalH, 1);
+    let y = letterH - margen;
+    for (const emb of embedded) {
+        const w = emb.width * escala;
+        const h = emb.height * escala;
+        y -= h;
+        pagina.drawPage(emb, {
+            x: (letterW - w) / 2,
+            y,
+            width: w,
+            height: h
+        });
+    }
+    return Buffer.from(await destino.save());
+}
+
+/**
+ * Llena la plantilla SP-F-03, exporta el PDF y borra la copia. No deja el documento en Drive.
+ */
+async function exportarPdfEntregaDocumentosDesdeTemplate(params = {}) {
+    let documentId = '';
+    let imagenTemporalId = '';
+    try {
+        const generado = await generarControlEntregaDocumentosDesdeTemplate({
+            ...params,
+            efimero: true
+        });
+        documentId = String(generado?.id || '');
+        if (!documentId) {
+            throw new Error('No se pudo preparar la plantilla SP-F-03.');
+        }
+
+        await compactarDocumentoEntregaSpf03(documentId);
+
+        const firma = String(params.firmaPngBase64 || '')
+            .replace(/^data:image\/png;base64,/i, '')
+            .replace(/\s/g, '');
+        if (firma.startsWith('iVBORw0KGgo')) {
+            const buffer = Buffer.from(firma, 'base64');
+            const publicada = await subirBufferImagenPublicaParaSlides(
+                buffer,
+                'image/png',
+                `_tmp_spf03_firma_${Date.now()}.png`
+            );
+            imagenTemporalId = String(publicada?.fileId || '');
+            if (publicada?.url) {
+                await insertarFirmaEnEntregaDocumentos(documentId, publicada.url);
+            }
+        }
+
+        const pdfResp = await drive.files.export(
+            { fileId: documentId, mimeType: 'application/pdf' },
+            { responseType: 'arraybuffer' }
+        );
+        return await forzarPdfEntregaUnaHoja(Buffer.from(pdfResp.data));
+    } finally {
+        if (documentId) {
+            try { await eliminarArchivo(documentId); } catch (_error) { /* la copia temporal ya no está */ }
+        }
+        if (imagenTemporalId) {
+            try { await eliminarArchivo(imagenTemporalId); } catch (_error) { /* la imagen temporal ya no está */ }
+        }
+    }
 }
 
 const DOCX_MIME_EIN_F04 = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -13552,6 +13919,7 @@ module.exports = {
 
     // Control de entrega de documentos (Google Docs)
     generarControlEntregaDocumentosDesdeTemplate,
+    exportarPdfEntregaDocumentosDesdeTemplate,
 
     // Mantenimiento EIN-F-04 (Google Docs / Word)
     generarReporteMantenimientoEinF04,

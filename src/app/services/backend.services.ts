@@ -910,10 +910,72 @@ export class BackendServices {
         return this.httpClient.post(`${this.baseUrl}/cursos-programados/${programadoId}/generar-sgcf33-vacia-drive`, {});
     }
 
-    generarEntregaDocumentosDrive(programadoId: number, payload: { personaEntrega?: string } = {}): Observable<any> {
+    generarEntregaDocumentosDrive(programadoId: number, payload: {
+        personaEntrega?: string;
+        nombreEmpresa?: string;
+        fechaEntrega?: string;
+        personaRecibe?: string;
+        observaciones?: string;
+        items?: string[];
+    } = {}): Observable<any> {
         return this.httpClient.post(
             `${this.baseUrl}/cursos-programados/${programadoId}/generar-entrega-documentos-drive`,
             payload
+        );
+    }
+
+    obtenerEntregaDocumentosInteractivo(programadoId: number): Observable<any> {
+        return this.httpClient.get(
+            `${this.baseUrl}/cursos-programados/${programadoId}/entrega-documentos-interactivo`
+        );
+    }
+
+    guardarEntregaDocumentosInteractivo(programadoId: number, payload: {
+        nombreEmpresa?: string;
+        fechaEntrega?: string;
+        personaEntrega?: string;
+        personaRecibe?: string;
+        observaciones?: string;
+        items?: string[];
+    }): Observable<any> {
+        return this.httpClient.put(
+            `${this.baseUrl}/cursos-programados/${programadoId}/entrega-documentos-interactivo`,
+            payload
+        );
+    }
+
+    autorizarFirmaEntregaDocumentos(programadoId: number, payload: {
+        nombreEmpresa?: string;
+        fechaEntrega?: string;
+        personaEntrega?: string;
+        personaRecibe?: string;
+        observaciones?: string;
+        items?: string[];
+        cifrado: string;
+        salt: string;
+        iv: string;
+        iteraciones: number;
+        pixelada: string;
+    }): Observable<any> {
+        return this.httpClient.post(
+            `${this.baseUrl}/cursos-programados/${programadoId}/entrega-documentos-interactivo/firma`,
+            payload
+        );
+    }
+
+    vistaPdfEntregaDocumentos(programadoId: number, payload: {
+        nombreEmpresa?: string;
+        fechaEntrega?: string;
+        personaEntrega?: string;
+        personaRecibe?: string;
+        observaciones?: string;
+        items?: string[];
+        firmaPng?: string | null;
+    }): Observable<Blob> {
+        return this.httpClient.post(
+            `${this.baseUrl}/cursos-programados/${programadoId}/entrega-documentos-interactivo/vista-pdf`,
+            payload,
+            { responseType: 'blob' }
         );
     }
 

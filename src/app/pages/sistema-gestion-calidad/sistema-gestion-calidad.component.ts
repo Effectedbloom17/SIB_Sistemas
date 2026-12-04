@@ -373,7 +373,7 @@ export class SistemaGestionCalidadComponent implements OnInit, OnDestroy {
   private carruselElapsedMs = 0;
 
   readonly carruselSlides: { id: string; titulo: string }[] = [
-    { id: 'eficacia-cap', titulo: 'Eficacia de la capacitación' },
+    { id: 'eficacia-cap', titulo: 'Índice de Aprobación de la capacitación' },
     { id: 'satisfaccion-cap', titulo: 'Satisfacción de la capacitación' },
     { id: 'satisfaccion', titulo: 'Satisfacción del cliente' },
     { id: 'quejas-sugerencias', titulo: 'Quejas y Sugerencias' },
@@ -1951,7 +1951,7 @@ export class SistemaGestionCalidadComponent implements OnInit, OnDestroy {
         gradiente: `linear-gradient(135deg, ${this.palette.tealDark} 0%, ${this.palette.teal} 100%)`
       },
       {
-        titulo: 'Eficacia de la capacitación',
+        titulo: 'Índice de Aprobación de la capacitación',
         valor: `${ec.tasaAprobacion || 0}%`,
         subtitulo: `${ec.totalAprobados || 0}/${ec.totalEvaluados || 0} evaluaciones aprobadas`,
         icono: 'fa-graduation-cap',

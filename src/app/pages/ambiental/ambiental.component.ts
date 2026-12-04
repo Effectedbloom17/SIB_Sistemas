@@ -55,6 +55,11 @@ export interface TramiteAmbiental {
   contestacion_drive_id?: string | null;
   /** 0 = sin contestación, 1 = con contestación */
   tiene_contestacion?: number | boolean | null;
+  /** Última subida en Documental → Documento (YYYY-MM-DD) */
+  ultima_subida_documento?: string | null;
+  total_documentos?: number | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface MetaSpF28 {
@@ -185,7 +190,7 @@ export class AmbientalComponent implements OnInit, OnDestroy {
   filtroResponsable = '';
   filtroSoloVencidos = false;
   filtroSoloEnPlazo = false;
-  filtroDashboardActivo: 'todos' | 'abierto' | 'cerrado' | 'vencidos' = 'todos';
+  filtroDashboardActivo: 'todos' | 'abierto' | 'cerrado' | 'vencidos' | 'cerrado-plazo' | 'cerrado-desfase' = 'todos';
 
   chartsReady = false;
   prioridadChartReady = false;
@@ -195,6 +200,16 @@ export class AmbientalComponent implements OnInit, OnDestroy {
   donutCentroValor: number | string = 0;
   donutCentroEtiqueta = 'Trámites';
   donutCentroPct = 0;
+  tiempoCentroValor: number | string = 0;
+  tiempoCentroEtiqueta = 'Cerrados';
+
+  /** Carrusel manual: pastel tiempo/desfase primero, luego distribución por estatus */
+  readonly distCarruselSlides: ReadonlyArray<{ id: 'estatus' | 'tiempo'; titulo: string; sub: string }> = [
+    { id: 'tiempo', titulo: 'Tiempo vs desfase', sub: 'Solo trámites cerrados: a tiempo vs fuera de tiempo' },
+    { id: 'estatus', titulo: 'Distribución por estatus', sub: 'Cerrados, en plazo y vencidos' }
+  ];
+  distCarruselIndex = 0;
+  private filtroBusquedaTimer: ReturnType<typeof setTimeout> | null = null;
 
   modalOficioAbierto = false;
   modalTramiteAbierto = false;
@@ -356,6 +371,10 @@ export class AmbientalComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (this.filtroBusquedaTimer) {
+      clearTimeout(this.filtroBusquedaTimer);
+      this.filtroBusquedaTimer = null;
+    }
     this.detenerAutoSaveSpF28();
     // Al salir de la pantalla: guardar pendientes en Drive (sin importar desde el editor).
     if (this.cambiosPendientesSpF28 && !this.mostrarEditorSpF28) {
@@ -1289,6 +1308,48 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     ];
   }
 
+  /** Cerrados a tiempo (antes o en la fecha límite). Abiertos no cuentan. */
+  get dashTiempoEnPlazo(): number {
+    return this.tramites.filter((t) => this.esCerradoEnPlazo(t)).length;
+  }
+
+  /** Cerrados fuera de tiempo (después de la fecha límite). Abiertos no cuentan. */
+  get dashTiempoEnDesfase(): number {
+    return this.tramites.filter((t) => this.esCerradoEnDesfase(t)).length;
+  }
+
+  get dashTotalTiempo(): number {
+    return this.dashTiempoEnPlazo + this.dashTiempoEnDesfase;
+  }
+
+  get dashPctEnPlazo(): number {
+    const total = this.dashTotalTiempo;
+    return total ? Math.round((this.dashTiempoEnPlazo / total) * 100) : 0;
+  }
+
+  get dashPctEnDesfase(): number {
+    const total = this.dashTotalTiempo;
+    return total ? Math.round((this.dashTiempoEnDesfase / total) * 100) : 0;
+  }
+
+  get distCarruselSlideActivo(): { id: 'estatus' | 'tiempo'; titulo: string; sub: string } {
+    return this.distCarruselSlides[this.distCarruselIndex] || this.distCarruselSlides[0];
+  }
+
+  distCarruselSiguiente(): void {
+    this.distCarruselIndex = (this.distCarruselIndex + 1) % this.distCarruselSlides.length;
+  }
+
+  distCarruselAnterior(): void {
+    this.distCarruselIndex =
+      (this.distCarruselIndex - 1 + this.distCarruselSlides.length) % this.distCarruselSlides.length;
+  }
+
+  irDistCarrusel(index: number): void {
+    if (index < 0 || index >= this.distCarruselSlides.length) return;
+    this.distCarruselIndex = index;
+  }
+
   get dashConicGradient(): string {
     const total = this.dashTotalTramites;
     if (!total) return '#e2e8f0';
@@ -1458,11 +1519,20 @@ export class AmbientalComponent implements OnInit, OnDestroy {
   }
 
   private actualizarEstatusChart(): void {
-    this.estatusChart = {
-      ...this.estatusChart,
-      series: [this.dashCerrados, this.dashAbiertosEnPlazo, this.dashVencidos]
-    };
+    const estatusSeries = [this.dashCerrados, this.dashAbiertosEnPlazo, this.dashVencidos];
+    const mismaEstatus =
+      Array.isArray(this.estatusChart.series) &&
+      this.estatusChart.series.length === estatusSeries.length &&
+      this.estatusChart.series.every((v, i) => Number(v) === estatusSeries[i]);
+
+    if (!mismaEstatus) {
+      this.estatusChart = {
+        ...this.estatusChart,
+        series: estatusSeries
+      };
+    }
     this.resetDonutCentro();
+    this.resetTiempoCentro();
     this.chartsReady = true;
     this.actualizarPrioridadChart();
   }
@@ -1471,6 +1541,12 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     const conteo = this.dashConteoPrioridad;
     const data = this.prioridadEntregaDefs.map((d) => conteo[d.key]);
     const maxVal = Math.max(...data, 1);
+    const actual = (this.prioridadChart.series?.[0] as { data?: number[] } | undefined)?.data || [];
+    const mismaData =
+      actual.length === data.length && actual.every((v, i) => Number(v) === data[i]);
+    if (mismaData && this.prioridadChartReady) {
+      return;
+    }
     this.prioridadChart = {
       ...this.prioridadChart,
       series: [{ name: 'Trámites', data }],
@@ -1501,6 +1577,18 @@ export class AmbientalComponent implements OnInit, OnDestroy {
       this.donutCentroEtiqueta = labels[index] || 'Trámites';
       this.donutCentroPct = total ? Math.round((count / total) * 100) : 0;
     });
+  }
+
+  resetTiempoCentro(): void {
+    this.tiempoCentroValor = this.dashTotalTiempo;
+    this.tiempoCentroEtiqueta = 'Cerrados';
+  }
+
+  onTiempoPieHover(index: number): void {
+    const labels = ['En plazo', 'En desfase'];
+    const counts = [this.dashTiempoEnPlazo, this.dashTiempoEnDesfase];
+    this.tiempoCentroValor = counts[index] ?? 0;
+    this.tiempoCentroEtiqueta = labels[index] || 'Cerrados';
   }
 
   trackByEmpresaId(_: number, e: EmpresaRegistrada): number {
@@ -1693,7 +1781,7 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     return [...(lista || [])].sort((a, b) => Number(b.numero_oficio) - Number(a.numero_oficio));
   }
 
-  cargarTramites(): void {
+  cargarTramites(opciones?: { quiet?: boolean }): void {
     if (this.empresaSeleccionadaId === null) {
       this.tramites = [];
       this.tramitesFiltrados = [];
@@ -1705,18 +1793,19 @@ export class AmbientalComponent implements OnInit, OnDestroy {
       return;
     }
     const emp = this.empresaSeleccionada;
-    this.cargandoTramites = true;
+    const quiet = !!opciones?.quiet && this.tramites.length > 0;
+    if (!quiet) {
+      this.cargandoTramites = true;
+    }
+    // Base completa por empresa: los filtros de UI se aplican en cliente
+    // para no destruir gráficos/tabla ni trabar la interfaz.
     const filtros: {
       busqueda?: string;
       estatus?: string;
       responsable?: string;
       empresa_id?: number | null;
       empresa_nombre?: string;
-    } = {
-      busqueda: this.busquedaTramites,
-      estatus: this.filtroEstatus,
-      responsable: this.filtroResponsable
-    };
+    } = {};
     if (!this.esVistaTodasEmpresas) {
       filtros.empresa_id = this.empresaSeleccionadaId;
       filtros.empresa_nombre = emp?.nombre_empresa;
@@ -1765,38 +1854,96 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     this.cargarOficios();
   }
 
-  filtrarTramites(): void {
-    this.filtroSoloVencidos = false;
-    this.filtroSoloEnPlazo = false;
-    if (this.filtroEstatus === 'abierto') {
-        this.filtroDashboardActivo = 'abierto';
-      } else if (this.filtroEstatus === 'cerrado') {
-        this.filtroDashboardActivo = 'cerrado';
-      } else {
-        this.filtroDashboardActivo = 'todos';
-      }
+  onBusquedaTramitesChange(): void {
     this.paginaTramites = 1;
-    this.cargarTramites();
+    if (this.filtroBusquedaTimer) {
+      clearTimeout(this.filtroBusquedaTimer);
+    }
+    this.filtroBusquedaTimer = setTimeout(() => {
+      this.filtroBusquedaTimer = null;
+      this.ngZone.run(() => this.aplicarVistaTramitesLocal());
+    }, 140);
   }
 
-  aplicarFiltroDashboard(tipo: 'todos' | 'abierto' | 'cerrado' | 'vencidos'): void {
+  filtrarTramites(): void {
+    if (this.filtroEstatus === 'abierto') {
+      this.filtroDashboardActivo = 'abierto';
+      this.filtroSoloEnPlazo = false;
+      this.filtroSoloVencidos = false;
+    } else if (this.filtroEstatus === 'cerrado') {
+      this.filtroDashboardActivo = 'cerrado';
+      this.filtroSoloEnPlazo = false;
+      this.filtroSoloVencidos = false;
+    } else {
+      this.filtroDashboardActivo = 'todos';
+      this.filtroSoloEnPlazo = false;
+      this.filtroSoloVencidos = false;
+    }
+    this.paginaTramites = 1;
+    // Filtrado local: evita recarga HTTP y el parpadeo de la tabla/gráficos.
+    this.aplicarVistaTramitesLocal();
+  }
+
+  aplicarFiltroDashboard(
+    tipo: 'todos' | 'abierto' | 'cerrado' | 'vencidos' | 'cerrado-plazo' | 'cerrado-desfase'
+  ): void {
+    // Toggle suave: volver a "todos" si se repite el mismo filtro.
+    if (tipo !== 'todos' && this.filtroDashboardActivo === tipo) {
+      tipo = 'todos';
+    }
     this.filtroDashboardActivo = tipo;
     this.filtroSoloVencidos = tipo === 'vencidos';
     this.filtroSoloEnPlazo = tipo === 'abierto';
-    this.filtroEstatus = tipo === 'todos' || tipo === 'vencidos' ? '' : tipo;
+    if (tipo === 'cerrado' || tipo === 'cerrado-plazo' || tipo === 'cerrado-desfase') {
+      this.filtroEstatus = 'cerrado';
+    } else if (tipo === 'abierto') {
+      this.filtroEstatus = 'abierto';
+    } else {
+      this.filtroEstatus = '';
+    }
     this.paginaTramites = 1;
-    this.cargarTramites();
+    this.aplicarVistaTramitesLocal();
   }
 
   private aplicarVistaTramitesLocal(): void {
+    const q = (this.busquedaTramites || '').trim().toLowerCase();
+    const responsable = (this.filtroResponsable || '').trim();
     let lista = [...this.tramites];
-    if (this.filtroSoloVencidos) {
+
+    if (q) {
+      lista = lista.filter((t) => {
+        const blob = [
+          t.oficio,
+          t.accion_realizar,
+          t.observaciones,
+          t.empresa_nombre || '',
+          t.clasificacion || ''
+        ].join(' ').toLowerCase();
+        return blob.includes(q);
+      });
+    }
+
+    if (responsable) {
+      lista = lista.filter((t) => t.responsable === responsable);
+    }
+
+    if (this.filtroDashboardActivo === 'cerrado-plazo') {
+      lista = lista.filter((t) => this.esCerradoEnPlazo(t));
+    } else if (this.filtroDashboardActivo === 'cerrado-desfase') {
+      lista = lista.filter((t) => this.esCerradoEnDesfase(t));
+    } else if (this.filtroSoloVencidos || this.filtroDashboardActivo === 'vencidos') {
       lista = lista.filter((t) => this.esVencido(t));
     } else if (this.filtroSoloEnPlazo) {
       lista = lista.filter((t) => t.estatus === 'abierto' && !this.esVencido(t));
+    } else if (this.filtroDashboardActivo === 'cerrado' || this.filtroEstatus === 'cerrado') {
+      lista = lista.filter((t) => t.estatus === 'cerrado');
+    } else if (this.filtroDashboardActivo === 'abierto' || this.filtroEstatus === 'abierto') {
+      lista = lista.filter((t) => t.estatus === 'abierto');
     }
+
     this.tramitesFiltrados = lista;
     this.tramitesEdit = lista.map((t) => ({ ...t }));
+    this.ajustarSeleccionTramite();
   }
 
   private recalcularStatsDesdeTramites(): void {
@@ -2034,7 +2181,7 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     if (this.modo === 'control-tramites') {
       this.controlTramitesPanel?.cargarLista();
     } else {
-      this.cargarTramites();
+      this.cargarTramites({ quiet: true });
     }
   }
 
@@ -2463,6 +2610,96 @@ export class AmbientalComponent implements OnInit, OnDestroy {
     hoy.setHours(0, 0, 0, 0);
     const fv = new Date(tramite.fecha_vencimiento + 'T00:00:00');
     return fv < hoy;
+  }
+
+  /** Fecha de referencia de cierre (updated_at) en YYYY-MM-DD. */
+  private fechaCierreIso(tramite: TramiteAmbiental): string | null {
+    const raw = String(tramite?.updated_at || '').trim();
+    if (!raw) return null;
+    const iso = raw.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+    const d = new Date(raw);
+    if (!Number.isFinite(d.getTime())) return null;
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(d);
+  }
+
+  /** Cerrado después de su fecha límite → en desfase. */
+  esCerradoEnDesfase(tramite: TramiteAmbiental): boolean {
+    if (!tramite || tramite.estatus !== 'cerrado' || !tramite.fecha_vencimiento) return false;
+    const cierre = this.fechaCierreIso(tramite);
+    if (!cierre) return false;
+    return cierre > tramite.fecha_vencimiento.slice(0, 10);
+  }
+
+  /** Cerrado a tiempo (incluye cerrados sin fecha límite). */
+  esCerradoEnPlazo(tramite: TramiteAmbiental): boolean {
+    if (!tramite || tramite.estatus !== 'cerrado') return false;
+    return !this.esCerradoEnDesfase(tramite);
+  }
+
+  /** Fecha del último documento subido en Documental → Documento. */
+  fechaUltimoDocumento(tramite: TramiteAmbiental): string | null {
+    const directa = String(tramite?.ultima_subida_documento || '').trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(directa)) return directa;
+    // Fallback legacy: si hay drive id pero aún no llega la fecha agregada
+    return null;
+  }
+
+  /**
+   * Días restantes para completar la ventana de 10 días desde la última subida documental.
+   * 10 = recién subido; 0 = cumple 10 días; negativo = ya pasó la ventana.
+   */
+  diasRestantesEntregaOriginal(tramite: TramiteAmbiental): number | null {
+    const subida = this.fechaUltimoDocumento(tramite);
+    if (!subida) return null;
+    const hoyIso = this.fechaHoyMexicoIso();
+    const hoyMs = new Date(`${hoyIso}T00:00:00`).getTime();
+    const subidaMs = new Date(`${subida}T00:00:00`).getTime();
+    if (!Number.isFinite(hoyMs) || !Number.isFinite(subidaMs)) return null;
+    const diasDesdeSubida = Math.round((hoyMs - subidaMs) / 86400000);
+    return 10 - diasDesdeSubida;
+  }
+
+  /**
+   * Semáforo junto al ítem según última subida en Documental → Documento:
+   * - sin documento → gris
+   * - cerrado → negro
+   * - 10 a 7 días restantes (recién subido) → verde
+   * - 7 a 3 días restantes → amarillo
+   * - 3 a 0 días restantes (y vencido de ventana) → rojo
+   */
+  semaforoFechaLimite(tramite: TramiteAmbiental): 'verde' | 'amarillo' | 'rojo' | 'negro' | 'gris' {
+    if (!tramite) return 'gris';
+    if (tramite.estatus === 'cerrado') return 'negro';
+    if (tramite.estatus !== 'abierto') return 'gris';
+
+    const dias = this.diasRestantesEntregaOriginal(tramite);
+    if (dias == null) return 'gris';
+    if (dias > 10) return 'gris';
+    if (dias >= 7 && dias <= 10) return 'verde';
+    if (dias > 3 && dias < 7) return 'amarillo';
+    return 'rojo';
+  }
+
+  tituloSemaforoFechaLimite(tramite: TramiteAmbiental): string | null {
+    if (!tramite) return null;
+    if (tramite.estatus === 'cerrado') return 'Cerrado';
+    if (tramite.estatus !== 'abierto') return 'Sin semáforo';
+
+    const subida = this.fechaUltimoDocumento(tramite);
+    if (!subida) return 'Sin documento subido (Documental → Documento)';
+
+    const dias = this.diasRestantesEntregaOriginal(tramite);
+    if (dias == null) return 'Sin documento subido (Documental → Documento)';
+    const fechaTxt = this.formatearFechaDocumento(subida);
+    if (dias < 0) {
+      const n = Math.abs(dias);
+      return `Documento ${fechaTxt} · ventana de 10 días vencida hace ${n} día${n === 1 ? '' : 's'}`;
+    }
+    if (dias === 0) return `Documento ${fechaTxt} · hoy se cumplen 10 días · entrega de original`;
+    if (dias <= 3) return `Documento ${fechaTxt} · quedan ${dias} día${dias === 1 ? '' : 's'} · rojo`;
+    if (dias < 7) return `Documento ${fechaTxt} · quedan ${dias} días · amarillo`;
+    return `Documento ${fechaTxt} · quedan ${dias} días · verde`;
   }
 
   formatearFecha(fecha: string | null): string {

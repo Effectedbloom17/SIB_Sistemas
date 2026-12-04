@@ -347,46 +347,108 @@ async function obtenerSiguienteNumeroOficio(pool) {
 }
 
 async function listarTramites(pool, filtros = {}) {
+    // Última subida documental (ámbito Documento) para semáforo de entrega de original.
+    try {
+        const ambientalTramiteArchivosService = require('./ambientalTramiteArchivosService');
+        if (typeof ambientalTramiteArchivosService.asegurarTabla === 'function') {
+            await ambientalTramiteArchivosService.asegurarTabla(pool);
+        }
+    } catch (_) { /* la consulta tolera ausencia de tabla */ }
+
     let sql = `
-        SELECT tramite_id, empresa_id, empresa_nombre, item, oficio, accion_realizar, responsable,
-               DATE_FORMAT(fecha_vencimiento, '%Y-%m-%d') AS fecha_vencimiento,
-               clasificacion, estatus, observaciones,
-               documento_url, documento_nombre, documento_drive_id,
-               contestacion_url, contestacion_nombre, contestacion_drive_id,
-               tiene_contestacion,
-               created_at, updated_at
-        FROM ambiental_control_tramites
-        WHERE activo = 1
+        SELECT t.tramite_id, t.empresa_id, t.empresa_nombre, t.item, t.oficio, t.accion_realizar, t.responsable,
+               DATE_FORMAT(t.fecha_vencimiento, '%Y-%m-%d') AS fecha_vencimiento,
+               t.clasificacion, t.estatus, t.observaciones,
+               t.documento_url, t.documento_nombre, t.documento_drive_id,
+               t.contestacion_url, t.contestacion_nombre, t.contestacion_drive_id,
+               t.tiene_contestacion,
+               t.created_at, t.updated_at,
+               DATE_FORMAT(docs.ultima_subida, '%Y-%m-%d') AS ultima_subida_documento,
+               docs.total_documentos
+        FROM ambiental_control_tramites t
+        LEFT JOIN (
+            SELECT tramite_id,
+                   MAX(created_at) AS ultima_subida,
+                   COUNT(*) AS total_documentos
+            FROM ambiental_tramite_archivos
+            WHERE ambito = 'documento'
+            GROUP BY tramite_id
+        ) docs ON docs.tramite_id = t.tramite_id
+        WHERE t.activo = 1
     `;
     const params = [];
 
     if (Object.prototype.hasOwnProperty.call(filtros, 'empresa_id')) {
         const eid = normalizarEmpresaId(filtros.empresa_id);
         if (eid === null) {
-            sql += ' AND empresa_id IS NULL';
+            sql += ' AND t.empresa_id IS NULL';
         } else {
-            sql += ' AND empresa_id = ?';
+            sql += ' AND t.empresa_id = ?';
             params.push(eid);
         }
     }
 
     if (filtros.busqueda) {
-        sql += ` AND (oficio LIKE ? OR accion_realizar LIKE ? OR observaciones LIKE ? OR CAST(item AS CHAR) LIKE ? OR IFNULL(empresa_nombre, '') LIKE ?)`;
+        sql += ` AND (t.oficio LIKE ? OR t.accion_realizar LIKE ? OR t.observaciones LIKE ? OR CAST(t.item AS CHAR) LIKE ? OR IFNULL(t.empresa_nombre, '') LIKE ?)`;
         const term = `%${filtros.busqueda}%`;
         params.push(term, term, term, term, term);
     }
     if (filtros.estatus && ESTATUS_VALIDOS.includes(filtros.estatus)) {
-        sql += ' AND estatus = ?';
+        sql += ' AND t.estatus = ?';
         params.push(filtros.estatus);
     }
     if (filtros.responsable && RESPONSABLES_VALIDOS.includes(filtros.responsable)) {
-        sql += ' AND responsable = ?';
+        sql += ' AND t.responsable = ?';
         params.push(filtros.responsable);
     }
 
-    sql += ' ORDER BY empresa_nombre ASC, item ASC';
-    const [rows] = await pool.query(sql, params);
-    return rows;
+    sql += ' ORDER BY t.empresa_nombre ASC, t.item ASC';
+    try {
+        const [rows] = await pool.query(sql, params);
+        return rows;
+    } catch (e) {
+        // Compatibilidad si aún no existe ambiental_tramite_archivos
+        if (e?.code !== 'ER_NO_SUCH_TABLE') throw e;
+        let sqlLegacy = `
+            SELECT tramite_id, empresa_id, empresa_nombre, item, oficio, accion_realizar, responsable,
+                   DATE_FORMAT(fecha_vencimiento, '%Y-%m-%d') AS fecha_vencimiento,
+                   clasificacion, estatus, observaciones,
+                   documento_url, documento_nombre, documento_drive_id,
+                   contestacion_url, contestacion_nombre, contestacion_drive_id,
+                   tiene_contestacion,
+                   created_at, updated_at,
+                   NULL AS ultima_subida_documento,
+                   0 AS total_documentos
+            FROM ambiental_control_tramites
+            WHERE activo = 1
+        `;
+        const paramsLegacy = [];
+        if (Object.prototype.hasOwnProperty.call(filtros, 'empresa_id')) {
+            const eid = normalizarEmpresaId(filtros.empresa_id);
+            if (eid === null) {
+                sqlLegacy += ' AND empresa_id IS NULL';
+            } else {
+                sqlLegacy += ' AND empresa_id = ?';
+                paramsLegacy.push(eid);
+            }
+        }
+        if (filtros.busqueda) {
+            sqlLegacy += ` AND (oficio LIKE ? OR accion_realizar LIKE ? OR observaciones LIKE ? OR CAST(item AS CHAR) LIKE ? OR IFNULL(empresa_nombre, '') LIKE ?)`;
+            const term = `%${filtros.busqueda}%`;
+            paramsLegacy.push(term, term, term, term, term);
+        }
+        if (filtros.estatus && ESTATUS_VALIDOS.includes(filtros.estatus)) {
+            sqlLegacy += ' AND estatus = ?';
+            paramsLegacy.push(filtros.estatus);
+        }
+        if (filtros.responsable && RESPONSABLES_VALIDOS.includes(filtros.responsable)) {
+            sqlLegacy += ' AND responsable = ?';
+            paramsLegacy.push(filtros.responsable);
+        }
+        sqlLegacy += ' ORDER BY empresa_nombre ASC, item ASC';
+        const [rows] = await pool.query(sqlLegacy, paramsLegacy);
+        return rows;
+    }
 }
 
 function normalizarResponsable(valor) {
@@ -484,18 +546,45 @@ async function eliminarTramite(pool, tramiteId) {
 }
 
 async function obtenerTramitePorId(pool, tramiteId) {
-    const [rows] = await pool.query(
-        `SELECT tramite_id, empresa_id, empresa_nombre, item, oficio, accion_realizar, responsable,
-                DATE_FORMAT(fecha_vencimiento, '%Y-%m-%d') AS fecha_vencimiento,
-                clasificacion, estatus, observaciones,
-                documento_url, documento_nombre, documento_drive_id,
-                contestacion_url, contestacion_nombre, contestacion_drive_id,
-                tiene_contestacion,
-                created_at, updated_at
-         FROM ambiental_control_tramites WHERE tramite_id = ? AND activo = 1`,
-        [tramiteId]
-    );
-    return rows[0] || null;
+    try {
+        const [rows] = await pool.query(
+            `SELECT t.tramite_id, t.empresa_id, t.empresa_nombre, t.item, t.oficio, t.accion_realizar, t.responsable,
+                    DATE_FORMAT(t.fecha_vencimiento, '%Y-%m-%d') AS fecha_vencimiento,
+                    t.clasificacion, t.estatus, t.observaciones,
+                    t.documento_url, t.documento_nombre, t.documento_drive_id,
+                    t.contestacion_url, t.contestacion_nombre, t.contestacion_drive_id,
+                    t.tiene_contestacion,
+                    t.created_at, t.updated_at,
+                    DATE_FORMAT(docs.ultima_subida, '%Y-%m-%d') AS ultima_subida_documento,
+                    docs.total_documentos
+             FROM ambiental_control_tramites t
+             LEFT JOIN (
+                SELECT tramite_id, MAX(created_at) AS ultima_subida, COUNT(*) AS total_documentos
+                FROM ambiental_tramite_archivos
+                WHERE ambito = 'documento'
+                GROUP BY tramite_id
+             ) docs ON docs.tramite_id = t.tramite_id
+             WHERE t.tramite_id = ? AND t.activo = 1`,
+            [tramiteId]
+        );
+        return rows[0] || null;
+    } catch (e) {
+        if (e?.code !== 'ER_NO_SUCH_TABLE') throw e;
+        const [rows] = await pool.query(
+            `SELECT tramite_id, empresa_id, empresa_nombre, item, oficio, accion_realizar, responsable,
+                    DATE_FORMAT(fecha_vencimiento, '%Y-%m-%d') AS fecha_vencimiento,
+                    clasificacion, estatus, observaciones,
+                    documento_url, documento_nombre, documento_drive_id,
+                    contestacion_url, contestacion_nombre, contestacion_drive_id,
+                    tiene_contestacion,
+                    created_at, updated_at,
+                    NULL AS ultima_subida_documento,
+                    0 AS total_documentos
+             FROM ambiental_control_tramites WHERE tramite_id = ? AND activo = 1`,
+            [tramiteId]
+        );
+        return rows[0] || null;
+    }
 }
 
 async function actualizarDocumentoTramite(pool, tramiteId, datos) {

@@ -20049,7 +20049,7 @@ app.post('/api/cursos-programados/:programadoId/generar-entrega-documentos-drive
         const templateId = String(
             process.env.GOOGLE_DOCS_ENTREGA_DOCUMENTOS_TEMPLATE_ID
             || process.env.GOOGLE_DOCS_SPF03_TEMPLATE_ID
-            || ''
+            || '16X-3Ip26Gprfz4JnHmWdh6GZPeeutIfD9sEKsX2iKi8'
         ).trim();
 
         if (!templateId) {
@@ -20099,9 +20099,12 @@ app.post('/api/cursos-programados/:programadoId/generar-entrega-documentos-drive
             nombreArchivo,
             carpetaDestinoId: acuseFolderId,
             datos: {
-                nombreEmpresa: curso.nombre_empresa,
+                nombreEmpresa: String(payload.nombreEmpresa || '').trim() || curso.nombre_empresa,
                 fechaEntrega,
                 personaEntrega,
+                personaRecibe: payload.personaRecibe,
+                observaciones: payload.observaciones,
+                items: Array.isArray(payload.items) ? payload.items : null,
                 item1: payload.item1,
                 item2: payload.item2
             }
@@ -20130,6 +20133,270 @@ app.post('/api/cursos-programados/:programadoId/generar-entrega-documentos-drive
         return res.status(500).json({
             success: false,
             message: error.message || 'No se pudo generar el formato SP-F-03 en Drive.'
+        });
+    }
+});
+
+let entregaInteractivaTableChecked = false;
+async function asegurarTablaEntregaInteractiva() {
+    if (entregaInteractivaTableChecked) return;
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS entrega_documentos_spf03_interactivo (
+            programado_id INT NOT NULL PRIMARY KEY,
+            datos_json JSON NOT NULL,
+            actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS entrega_documentos_spf03_firma (
+            programado_id INT NOT NULL PRIMARY KEY,
+            usuario_id INT NOT NULL,
+            salt_b64 VARCHAR(128) NOT NULL,
+            iv_b64 VARCHAR(64) NOT NULL,
+            iteraciones INT NOT NULL,
+            cifrado MEDIUMTEXT NOT NULL,
+            pixelada MEDIUMTEXT NOT NULL,
+            actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    entregaInteractivaTableChecked = true;
+}
+
+function lecturaEntregaSpf03(req, res, next) {
+    return requireHistorialCapacitacion(req, res, next);
+}
+
+function escrituraEntregaSpf03(req, res, next) {
+    return requireAdminOrControlDocumental(req, res, next);
+}
+
+function puedeVerCifradoEntregaSpf03(req) {
+    const roles = getUserRolesLower(req);
+    return roles.includes('root')
+        || roles.includes('administrador')
+        || roles.includes('control_documental');
+}
+
+function pngBase64Entrega(valor, max) {
+    const limpio = String(valor || '')
+        .replace(/^data:image\/png;base64,/i, '')
+        .replace(/\s/g, '');
+    if (!limpio.startsWith('iVBORw0KGgo') || limpio.length > max) return null;
+    if (!/^[A-Za-z0-9+/=]+$/.test(limpio)) return null;
+    return limpio;
+}
+
+function paqueteCifradoEntrega(body = {}) {
+    const cifrado = String(body.cifrado || '').replace(/\s/g, '');
+    const salt = String(body.salt || body.salt_b64 || '').replace(/\s/g, '');
+    const iv = String(body.iv || body.iv_b64 || '').replace(/\s/g, '');
+    const iteraciones = Number(body.iteraciones);
+    if (!cifrado || cifrado.length > 2000000 || cifrado.startsWith('iVBORw0KGgo')) return null;
+    if (!/^[A-Za-z0-9+/=]+$/.test(cifrado)) return null;
+    if (!/^[A-Za-z0-9+/=]+$/.test(salt) || salt.length < 16 || salt.length > 128) return null;
+    if (!/^[A-Za-z0-9+/=]+$/.test(iv) || iv.length < 8 || iv.length > 64) return null;
+    if (!Number.isFinite(iteraciones) || iteraciones < 100000 || iteraciones > 400000) return null;
+    return { cifrado, salt, iv, iteraciones };
+}
+
+function normalizarEntregaInteractiva(body = {}) {
+    const itemsFuente = Array.isArray(body.items)
+        ? body.items
+        : (body.item1 || body.item2
+            ? [body.item1, body.item2]
+            : []);
+    const items = itemsFuente
+        .map((item) => String(item ?? '').trim())
+        .slice(0, 20);
+    return {
+        nombreEmpresa: String(body.nombreEmpresa || '').trim(),
+        fechaEntrega: String(body.fechaEntrega || '').trim(),
+        personaEntrega: String(body.personaEntrega || '').trim(),
+        personaRecibe: String(body.personaRecibe || '').trim(),
+        observaciones: String(body.observaciones || '').trim(),
+        items: items.length ? items : ['']
+    };
+}
+
+app.get('/api/cursos-programados/:programadoId/entrega-documentos-interactivo', authMiddleware, lecturaEntregaSpf03, async (req, res) => {
+    try {
+        await asegurarTablaEntregaInteractiva();
+        const programadoId = Number(req.params.programadoId);
+        const [rows] = await pool.query(
+            `SELECT datos_json, actualizado_en
+             FROM entrega_documentos_spf03_interactivo
+             WHERE programado_id = ?
+             LIMIT 1`,
+            [programadoId]
+        );
+        let datos = null;
+        let actualizadoEn = null;
+        if (rows.length) {
+            datos = rows[0].datos_json;
+            if (typeof datos === 'string') {
+                try { datos = JSON.parse(datos); } catch { datos = null; }
+            }
+            actualizadoEn = rows[0].actualizado_en || null;
+        }
+        const [firmaRows] = await pool.query(
+            `SELECT usuario_id, salt_b64, iv_b64, iteraciones, cifrado, pixelada, actualizado_en
+             FROM entrega_documentos_spf03_firma
+             WHERE programado_id = ?
+             LIMIT 1`,
+            [programadoId]
+        );
+        const firmaRow = firmaRows[0] || null;
+        const firma = {
+            tieneFirma: !!firmaRow,
+            pixelada: firmaRow?.pixelada || null,
+            actualizadoEn: firmaRow?.actualizado_en || null,
+            paquete: null
+        };
+        if (firmaRow && puedeVerCifradoEntregaSpf03(req)) {
+            firma.paquete = {
+                cifrado: firmaRow.cifrado,
+                salt: firmaRow.salt_b64,
+                iv: firmaRow.iv_b64,
+                iteraciones: Number(firmaRow.iteraciones) || 210000
+            };
+        }
+        return res.json({
+            success: true,
+            datos,
+            actualizadoEn,
+            firma
+        });
+    } catch (error) {
+        console.error('[ERROR] obtener entrega interactiva:', error);
+        return res.status(500).json({
+            success: false,
+            message: 'No se pudo leer el formato interactivo.'
+        });
+    }
+});
+
+app.put('/api/cursos-programados/:programadoId/entrega-documentos-interactivo', authMiddleware, escrituraEntregaSpf03, async (req, res) => {
+    try {
+        const programadoId = Number(req.params.programadoId);
+        if (!programadoId) {
+            return res.status(400).json({ success: false, message: 'Curso no válido' });
+        }
+        await asegurarTablaEntregaInteractiva();
+        const datos = normalizarEntregaInteractiva(req.body || {});
+        await pool.query(
+            `INSERT INTO entrega_documentos_spf03_interactivo (programado_id, datos_json)
+             VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE datos_json = VALUES(datos_json)`,
+            [programadoId, JSON.stringify(datos)]
+        );
+        return res.json({ success: true, datos });
+    } catch (error) {
+        console.error('[ERROR] guardar entrega interactiva:', error);
+        return res.status(500).json({
+            success: false,
+            message: 'No se pudo guardar el formato interactivo.'
+        });
+    }
+});
+
+app.post('/api/cursos-programados/:programadoId/entrega-documentos-interactivo/firma', authMiddleware, escrituraEntregaSpf03, async (req, res) => {
+    try {
+        const programadoId = Number(req.params.programadoId);
+        const usuarioId = Number(req.user?.id || req.user?.usuario_id || 0);
+        if (!programadoId) {
+            return res.status(400).json({ success: false, message: 'Curso no válido' });
+        }
+        if (!usuarioId) {
+            return res.status(401).json({ success: false, message: 'Sesión no válida' });
+        }
+        const paquete = paqueteCifradoEntrega(req.body || {});
+        const pixelada = pngBase64Entrega(req.body?.pixelada, 700000);
+        if (!paquete || !pixelada) {
+            return res.status(400).json({ success: false, message: 'La firma cifrada no es válida.' });
+        }
+        await asegurarTablaEntregaInteractiva();
+        const datos = normalizarEntregaInteractiva(req.body || {});
+        await pool.query(
+            `INSERT INTO entrega_documentos_spf03_interactivo (programado_id, datos_json)
+             VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE datos_json = VALUES(datos_json)`,
+            [programadoId, JSON.stringify(datos)]
+        );
+        await pool.query(
+            `INSERT INTO entrega_documentos_spf03_firma
+                (programado_id, usuario_id, salt_b64, iv_b64, iteraciones, cifrado, pixelada)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                usuario_id = VALUES(usuario_id),
+                salt_b64 = VALUES(salt_b64),
+                iv_b64 = VALUES(iv_b64),
+                iteraciones = VALUES(iteraciones),
+                cifrado = VALUES(cifrado),
+                pixelada = VALUES(pixelada)`,
+            [programadoId, usuarioId, paquete.salt, paquete.iv, paquete.iteraciones, paquete.cifrado, pixelada]
+        );
+        console.info(`[spf03-firma] curso ${programadoId} autorizado por usuario ${usuarioId}`);
+        return res.json({
+            success: true,
+            datos,
+            firma: {
+                tieneFirma: true,
+                pixelada,
+                paquete: {
+                    cifrado: paquete.cifrado,
+                    salt: paquete.salt,
+                    iv: paquete.iv,
+                    iteraciones: paquete.iteraciones
+                }
+            }
+        });
+    } catch (error) {
+        console.error('[ERROR] autorizar firma entrega:', error);
+        return res.status(500).json({
+            success: false,
+            message: 'No se pudo guardar la firma del formato.'
+        });
+    }
+});
+
+app.post('/api/cursos-programados/:programadoId/entrega-documentos-interactivo/vista-pdf', authMiddleware, lecturaEntregaSpf03, async (req, res) => {
+    try {
+        const programadoId = Number(req.params.programadoId);
+        if (!programadoId) {
+            return res.status(400).json({ success: false, message: 'Curso no válido' });
+        }
+        const templateId = String(
+            process.env.GOOGLE_DOCS_ENTREGA_DOCUMENTOS_TEMPLATE_ID
+            || process.env.GOOGLE_DOCS_SPF03_TEMPLATE_ID
+            || '16X-3Ip26Gprfz4JnHmWdh6GZPeeutIfD9sEKsX2iKi8'
+        ).trim();
+        await asegurarTablaEntregaInteractiva();
+        const datos = normalizarEntregaInteractiva(req.body || {});
+        let firmaPng = '';
+        if (puedeVerCifradoEntregaSpf03(req)) {
+            firmaPng = pngBase64Entrega(req.body?.firmaPng, 1500000) || '';
+        }
+        if (!firmaPng) {
+            const [firmaRows] = await pool.query(
+                `SELECT pixelada FROM entrega_documentos_spf03_firma WHERE programado_id = ? LIMIT 1`,
+                [programadoId]
+            );
+            firmaPng = pngBase64Entrega(firmaRows[0]?.pixelada, 700000) || '';
+        }
+        const pdf = await driveService.exportarPdfEntregaDocumentosDesdeTemplate({
+            templateId,
+            datos,
+            firmaPngBase64: firmaPng
+        });
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', 'inline; filename="SP-F-03.pdf"');
+        res.setHeader('Cache-Control', 'no-store');
+        return res.send(pdf);
+    } catch (error) {
+        console.error('[ERROR] vista pdf entrega:', error);
+        return res.status(500).json({
+            success: false,
+            message: 'No se pudo armar el formato desde la plantilla.'
         });
     }
 });
@@ -22555,7 +22822,7 @@ app.use('/api/empresas/:empresaId/repositorio', createEmpresaRepositorioRouter({
     getPool: () => pool,
     denyEmpresa,
     requireAdmin: requireRepoEmpresaWrite,
-    requireEliminar: requireRootOCalidadSgc,
+    requireEliminar: requireRepoEmpresaWrite,
     handleError,
     obtenerNombreUsuarioAccion
 }));

@@ -1,4 +1,5 @@
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import Swal from 'sweetalert2';
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Subject } from 'rxjs';
@@ -289,6 +290,25 @@ export class SgcFirmasComponent implements OnInit, OnDestroy {
       this.error = 'Las contraseñas no coinciden.';
       return;
     }
+    if (this.estadoFirma?.tieneFirma) {
+      Swal.fire({
+        title: 'Cambiar contraseña de firmas',
+        text: 'Si esta contraseña es distinta a la anterior, los documentos ya autorizados no se abrirán con la nueva. Esos documentos siguen ligados a la contraseña con la que se cifraron.',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Guardar de todos modos',
+        cancelButtonText: 'Cancelar',
+        confirmButtonColor: '#0e8f82'
+      }).then((resultado) => {
+        if (resultado.isConfirmed) this.guardarFirmaCifrada();
+      });
+      return;
+    }
+    this.guardarFirmaCifrada();
+  }
+
+  private guardarFirmaCifrada(): void {
+    if (!this.archivoFirma) return;
     this.guardando = true;
     const tamano = this.archivoFirma.size;
     this.archivoFirma.arrayBuffer().then((bytes) => cifrarFirma(bytes, this.passwordFirma)).then((paquete) => {

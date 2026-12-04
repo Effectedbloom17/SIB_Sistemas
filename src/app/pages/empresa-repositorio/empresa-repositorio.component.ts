@@ -55,7 +55,7 @@ export class EmpresaRepositorioComponent implements OnInit, OnDestroy {
   empresaId = 0;
   empresa: any = null;
   puedeAdministrar = false;
-  /** Solo Superadministrador o Calidad pueden eliminar documentos. */
+  /** Quienes pueden gestionar el repositorio también pueden eliminar documentos. */
   puedeEliminar = false;
   /** Solo administrador o root pueden abrir el editor integrado de Office. */
   puedeEditorIntegrado = false;
@@ -163,7 +163,7 @@ export class EmpresaRepositorioComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.puedeAdministrar = this.authService.puedeEscribirRepositorioEmpresa();
-    this.puedeEliminar = this.authService.esRootOCalidad();
+    this.puedeEliminar = this.puedeAdministrar;
     this.puedeEditorIntegrado = this.authService.esAdministradorOSuperior();
     this.miniaturaQueue$
       .pipe(

@@ -230,6 +230,73 @@ async function notifsProteccionCivil(poolSgc, poolPC, poolBiznaga, user, pcResol
     return out;
 }
 
+/**
+ * Aviso a consultores Ambientales: 10+ días desde la subida documental
+ * → pendiente de "entrega de original al cliente (Gestor)".
+ * Una notificación por trámite (usa la fecha del documento más antiguo).
+ */
+async function notifsEntregaOriginalAmbiental(poolSgc) {
+    if (!poolSgc?.query) return [];
+
+    try {
+        const ambientalTramiteArchivosService = require('./ambientalTramiteArchivosService');
+        if (typeof ambientalTramiteArchivosService.asegurarTabla === 'function') {
+            await ambientalTramiteArchivosService.asegurarTabla(poolSgc);
+        }
+    } catch (_) { /* la consulta fallará limpio si no hay tabla */ }
+
+    let rows = [];
+    try {
+        const [result] = await poolSgc.query(
+            `SELECT t.tramite_id,
+                    t.oficio,
+                    t.item,
+                    t.empresa_id,
+                    t.empresa_nombre,
+                    MIN(a.created_at) AS primera_subida,
+                    DATEDIFF(CURDATE(), DATE(MIN(a.created_at))) AS dias_desde_subida,
+                    COUNT(a.id) AS total_docs
+             FROM ambiental_tramite_archivos a
+             INNER JOIN ambiental_control_tramites t
+                     ON t.tramite_id = a.tramite_id
+             WHERE a.ambito = 'documento'
+               AND t.activo = 1
+               AND t.estatus = 'abierto'
+             GROUP BY t.tramite_id, t.oficio, t.item, t.empresa_id, t.empresa_nombre
+             HAVING dias_desde_subida >= 10
+             ORDER BY dias_desde_subida DESC, t.tramite_id DESC
+             LIMIT 100`
+        );
+        rows = result || [];
+    } catch (e) {
+        if (e?.code !== 'ER_NO_SUCH_TABLE') {
+            console.warn('[NOTIF] entrega original ambiental:', e.message);
+        }
+        return [];
+    }
+
+    return rows.map((row) => {
+        const empresa = row.empresa_nombre || (row.empresa_id ? `Empresa #${row.empresa_id}` : 'Sin empresa');
+        const empresaQ = encodeURIComponent(empresa);
+        const oficio = row.oficio || `Ítem ${row.item || ''}`.trim() || 'Trámite';
+        const dias = Number(row.dias_desde_subida) || 0;
+        const docs = Number(row.total_docs) || 0;
+        return notifBase({
+            notif_id: `amb-entrega-original-${row.tramite_id}`,
+            tipo: 'warning',
+            icono: 'fa-file-export',
+            titulo: 'Entrega de original al cliente (Gestor)',
+            mensaje:
+                `${empresa} · ${oficio} · Documento subido el ${fmtFecha(row.primera_subida)}` +
+                ` · Han pasado ${dias} día${dias === 1 ? '' : 's'}` +
+                (docs > 1 ? ` (${docs} archivos)` : ''),
+            ruta: `/ambiental?empresa=${empresaQ}&tramite_id=${row.tramite_id || ''}`,
+            categoria: 'ambiental',
+            prioridad: 14
+        });
+    });
+}
+
 async function notifsAmbiental(poolSgc, ambientalService) {
     if (!poolSgc || !ambientalService) return [];
 
@@ -286,6 +353,13 @@ async function notifsAmbiental(poolSgc, ambientalService) {
                 prioridad: 18
             }));
         }
+    }
+
+    try {
+        const entregaOriginal = await notifsEntregaOriginalAmbiental(poolSgc);
+        out.push(...entregaOriginal);
+    } catch (e) {
+        console.warn('[NOTIF] Error avisos entrega original ambiental:', e.message);
     }
 
     return out;

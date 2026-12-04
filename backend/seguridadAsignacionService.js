@@ -1812,16 +1812,15 @@ async function publicar(pool, poolMain, body, usuario) {
     const preparados = [];
     for (const norma of payload.normas) {
         const empleados = await validarResponsables(poolMain, norma.empleados);
-        if (!norma.requisito_ids.length) {
-            const codigo = normasDb.find((n) => n.id === norma.normativa_id)?.codigo || 'seleccionada';
-            throw httpError(400, `Seleccione al menos un punto de ${codigo}.`);
-        }
-        const [reqs] = await pool.query(
-            `SELECT id FROM seg_normativa_requisito WHERE normativa_id = ? AND id IN (?)`,
-            [norma.normativa_id, norma.requisito_ids]
-        );
-        if (reqs.length !== norma.requisito_ids.length) {
-            throw httpError(400, 'Algunos puntos no corresponden a la normativa seleccionada.');
+        // Puntos opcionales: la normativa puede publicarse sin requisitos y completarse después.
+        if (norma.requisito_ids.length) {
+            const [reqs] = await pool.query(
+                `SELECT id FROM seg_normativa_requisito WHERE normativa_id = ? AND id IN (?)`,
+                [norma.normativa_id, norma.requisito_ids]
+            );
+            if (reqs.length !== norma.requisito_ids.length) {
+                throw httpError(400, 'Algunos puntos no corresponden a la normativa seleccionada.');
+            }
         }
         const scoresPayload = new Map(
             (norma.puntos || []).map((p) => [p.requisito_id, p.accion_score])
@@ -1883,25 +1882,27 @@ async function publicar(pool, poolMain, body, usuario) {
             const prevMap = new Map(prevPts.map((p) => [Number(p.requisito_id), p]));
 
             await conn.query('DELETE FROM seg_asignacion_punto WHERE asignacion_id = ?', [asignacionId]);
-            const valores = norma.requisito_ids.map((reqId) => {
-                const prev = prevMap.get(reqId);
-                const score = norma.scoresPayload.get(reqId)
-                    ?? scoresHistorial.get(reqId)
-                    ?? normalizarAccionScore(prev?.accion_score);
-                // Nuevo ciclo anual: reinicia fechas y observaciones; conserva nivel de acción.
-                // Catálogo (tipo evidencia, periodicidad, responsable, descripción, formato)
-                // se lee siempre de seg_normativa_requisito.
-                const fechaInicio = nuevoCiclo ? null : (prev?.fecha_inicio || null);
-                const observaciones = nuevoCiclo ? null : (prev?.observaciones || null);
-                const indicador = nuevoCiclo ? null : (prev?.indicador_avance ?? null);
-                return [asignacionId, reqId, score, fechaInicio, indicador, observaciones];
-            });
-            await conn.query(
-                `INSERT INTO seg_asignacion_punto
-                 (asignacion_id, requisito_id, accion_score, fecha_inicio, indicador_avance, observaciones)
-                 VALUES ?`,
-                [valores]
-            );
+            if (norma.requisito_ids.length) {
+                const valores = norma.requisito_ids.map((reqId) => {
+                    const prev = prevMap.get(reqId);
+                    const score = norma.scoresPayload.get(reqId)
+                        ?? scoresHistorial.get(reqId)
+                        ?? normalizarAccionScore(prev?.accion_score);
+                    // Nuevo ciclo anual: reinicia fechas y observaciones; conserva nivel de acción.
+                    // Catálogo (tipo evidencia, periodicidad, responsable, descripción, formato)
+                    // se lee siempre de seg_normativa_requisito.
+                    const fechaInicio = nuevoCiclo ? null : (prev?.fecha_inicio || null);
+                    const observaciones = nuevoCiclo ? null : (prev?.observaciones || null);
+                    const indicador = nuevoCiclo ? null : (prev?.indicador_avance ?? null);
+                    return [asignacionId, reqId, score, fechaInicio, indicador, observaciones];
+                });
+                await conn.query(
+                    `INSERT INTO seg_asignacion_punto
+                     (asignacion_id, requisito_id, accion_score, fecha_inicio, indicador_avance, observaciones)
+                     VALUES ?`,
+                    [valores]
+                );
+            }
         }
 
         await conn.query(

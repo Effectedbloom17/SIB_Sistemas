@@ -1,4 +1,5 @@
-import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { HttpEventType } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
 import { BackendServices } from 'src/app/services/backend.services';
@@ -18,6 +19,13 @@ import { firstValueFrom, Subscription } from 'rxjs';
 import { formatearFechaHoraDescargaMexico, parsearFechaSoloDia } from 'src/app/utils/fecha.util';
 import { lanzarImpresionEnSistema } from 'src/app/utils/in-app-print.util';
 import { PdfPreviewLoaderService } from 'src/app/services/pdf-preview-loader.service';
+import { cifrarFirma, descifrarFirma, imagenAPngBase64 } from '../sistema-gestion-calidad/sgc-firma-crypto';
+import { olvidarClaveFirma, recordarClaveFirma, recuperarClaveFirma } from '../sistema-gestion-calidad/sgc-firma-device-trust';
+import {
+  lienzoTieneTrazo,
+  pixelarLienzoFirma,
+  Spf03FirmaPaquete
+} from './spf03-entrega-pdf';
 
 type EncuestaPieChartOptions = {
   series: ApexNonAxisChartSeries;
@@ -51,6 +59,15 @@ interface Documento {
   fecha_subida?: Date;
   tamano?: string;
   estado: string;
+}
+
+interface EntregaDocInteractiva {
+  nombreEmpresa: string;
+  fechaEntrega: string;
+  personaEntrega: string;
+  personaRecibe: string;
+  observaciones: string;
+  items: string[];
 }
 
 interface HistorialCurso {
@@ -192,6 +209,25 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
   entregaDocHistorialSeleccionados: { [programadoId: number]: boolean } = {};
   entregaDocHistorialEliminandoId: number | null = null;
   cursosEmpresaEntregaDoc: HistorialCurso[] = [];
+  mostrarFormatoInteractivoEntrega = false;
+  entregaInteractivaCargando = false;
+  entregaInteractivaGuardando = false;
+  entregaInteractivaGenerando = false;
+  entregaInteractivaAutorizando = false;
+  entregaInteractivaAutosizeTick = 0;
+  entregaInteractiva: EntregaDocInteractiva = this.crearEntregaInteractivaVacia();
+  entregaFirmaEditando = false;
+  entregaVistaFormato = false;
+  entregaVistaCargando = false;
+  entregaVistaUrl: SafeResourceUrl | null = null;
+  private entregaVistaObjectUrl = '';
+  entregaFirmaPixelada = '';
+  entregaFirmaPaquete: Spf03FirmaPaquete | null = null;
+  @ViewChild('spf03Lienzo') spf03Lienzo?: ElementRef<HTMLCanvasElement>;
+  private trazoFirmaActivo = false;
+  private ultimoPuntoFirma: { x: number; y: number } | null = null;
+  private ratioLienzoFirma = 1;
+  private entregaLienzoListo = false;
   private cursosEmpresaEntregaDocCargando: Promise<void> | null = null;
   private readonly entregaDocDescripcion = 'entrega_documentos_spf03_firmado';
   private readonly entregaDocTipo = 'otro';
@@ -337,7 +373,8 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     private backendService: BackendServices,
     private documentPreview: DocumentPreviewService,
     private authService: AuthService,
-    private pdfPreviewLoader: PdfPreviewLoaderService
+    private pdfPreviewLoader: PdfPreviewLoaderService,
+    private sanitizer: DomSanitizer
   ) {}
 
   ngOnInit() {
@@ -1763,6 +1800,11 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
   @HostListener('document:keydown.escape', ['$event'])
   onEscapeCerrarOverlaysInfoGeneral(event: KeyboardEvent): void {
     if (Swal.isVisible()) {
+      return;
+    }
+    if (this.mostrarFormatoInteractivoEntrega) {
+      event.preventDefault();
+      this.cerrarFormatoInteractivoEntrega();
       return;
     }
     if (this.mostrarEditorExcelHistorial) {
@@ -4344,6 +4386,510 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     actualizarLista(this.cursosEmpresaEntregaDoc);
   }
 
+  abrirFormatoInteractivoEntrega(): void {
+    if (!this.cursoSeleccionado || this.entregaInteractivaCargando) return;
+    this.entregaInteractiva = this.crearEntregaInteractivaVacia();
+    this.entregaInteractiva.nombreEmpresa = this.cursoSeleccionado.empresa || '';
+    this.entregaInteractiva.fechaEntrega = this.hoyIsoEntrega();
+    this.entregaFirmaPixelada = '';
+    this.entregaFirmaPaquete = null;
+    this.entregaFirmaEditando = false;
+    this.liberarVistaPdfEntrega();
+    this.entregaVistaFormato = false;
+    this.entregaLienzoListo = false;
+    this.mostrarFormatoInteractivoEntrega = true;
+    this.entregaInteractivaCargando = true;
+    this.entregaInteractivaAutosizeTick = 0;
+    document.body.style.overflow = 'hidden';
+
+    const programadoId = this.cursoSeleccionado.programado_id;
+    this.backendService.obtenerEntregaDocumentosInteractivo(programadoId).subscribe({
+      next: (res: any) => {
+        if (this.cursoSeleccionado?.programado_id !== programadoId) return;
+        if (res?.datos) {
+          this.aplicarEntregaInteractiva(res.datos);
+        }
+        this.aplicarFirmaEntrega(res?.firma);
+        this.entregaInteractivaCargando = false;
+        this.entregaInteractivaAutosizeTick += 1;
+        this.sincronizarLienzoFirma();
+      },
+      error: () => {
+        this.entregaInteractivaCargando = false;
+        this.entregaInteractivaAutosizeTick += 1;
+        this.sincronizarLienzoFirma();
+      }
+    });
+  }
+
+  cerrarFormatoInteractivoEntrega(): void {
+    if (this.entregaInteractivaGuardando || this.entregaInteractivaGenerando || this.entregaInteractivaAutorizando) return;
+    this.mostrarFormatoInteractivoEntrega = false;
+    this.entregaInteractivaCargando = false;
+    this.entregaFirmaEditando = false;
+    this.cerrarVistaFormatoEntrega();
+    this.trazoFirmaActivo = false;
+    document.body.style.overflow = '';
+  }
+
+  guardarFormatoInteractivoEntrega(): void {
+    if (!this.esPerfilAdmin || !this.cursoSeleccionado || this.entregaInteractivaGuardando || this.entregaInteractivaGenerando || this.entregaInteractivaAutorizando) return;
+    this.entregaInteractivaGuardando = true;
+    const programadoId = this.cursoSeleccionado.programado_id;
+    this.backendService.guardarEntregaDocumentosInteractivo(programadoId, this.payloadEntregaInteractiva()).subscribe({
+      next: () => {
+        this.entregaInteractivaGuardando = false;
+        Swal.fire({
+          title: 'Formato guardado',
+          text: 'La información del SP-F-03 quedó registrada para este curso.',
+          icon: 'success',
+          confirmButtonColor: '#38512F',
+          timer: 1600,
+          showConfirmButton: false
+        });
+      },
+      error: (err: any) => {
+        this.entregaInteractivaGuardando = false;
+        Swal.fire({
+          title: 'No se pudo guardar',
+          text: err?.error?.message || 'No se pudo guardar la información del formato.',
+          icon: 'error',
+          confirmButtonColor: '#38512F'
+        });
+      }
+    });
+  }
+
+  async generarFormatoInteractivoEntrega(): Promise<void> {
+    if (!this.esPerfilAdmin || !this.cursoSeleccionado || this.entregaInteractivaGuardando || this.entregaInteractivaGenerando || this.entregaInteractivaAutorizando) return;
+    const lienzo = this.spf03Lienzo?.nativeElement;
+    if (this.entregaFirmaEditando && lienzo && lienzoTieneTrazo(lienzo)) {
+      await Swal.fire({
+        title: 'Autoriza la firma',
+        text: 'Hay un trazo sin autorizar. Autoriza la firma antes de generar el PDF nítido.',
+        icon: 'info',
+        confirmButtonColor: '#38512F'
+      });
+      return;
+    }
+
+    let firmaPng: string | null = null;
+    if (this.entregaFirmaPaquete?.cifrado) {
+      const password = await this.claveFirmaEntregaValida(false);
+      if (!password) return;
+      try {
+        const blob = await descifrarFirma(this.entregaFirmaPaquete, password);
+        firmaPng = await imagenAPngBase64(blob);
+      } catch {
+        olvidarClaveFirma(Number(this.authService.getUsuarioId() || 0));
+        await Swal.fire({
+          title: 'No se pudo abrir la firma',
+          text: 'La contraseña no corresponde a la firma de este documento.',
+          icon: 'error',
+          confirmButtonColor: '#38512F'
+        });
+        return;
+      }
+    }
+
+    this.entregaInteractivaGenerando = true;
+    try {
+      const pdf = await firstValueFrom(this.backendService.vistaPdfEntregaDocumentos(
+        this.cursoSeleccionado.programado_id,
+        { ...this.payloadEntregaInteractiva(), firmaPng }
+      ));
+      lanzarImpresionEnSistema(pdf);
+    } catch {
+      await Swal.fire({
+        title: 'No se pudo generar',
+        text: 'No se pudo armar el PDF en este navegador.',
+        icon: 'error',
+        confirmButtonColor: '#38512F'
+      });
+    } finally {
+      this.entregaInteractivaGenerando = false;
+    }
+  }
+
+  async autorizarFirmaEntrega(): Promise<void> {
+    if (!this.esPerfilAdmin || !this.cursoSeleccionado || this.entregaInteractivaAutorizando || this.entregaInteractivaGuardando || this.entregaInteractivaGenerando) return;
+    const lienzo = this.spf03Lienzo?.nativeElement;
+    if (!lienzo || !lienzoTieneTrazo(lienzo)) {
+      await Swal.fire({
+        title: 'Falta la firma',
+        text: 'Dibuja la firma de la persona que recibe antes de autorizar.',
+        icon: 'info',
+        confirmButtonColor: '#38512F'
+      });
+      return;
+    }
+
+    const password = await this.claveFirmaEntregaValida(true);
+    if (!password) return;
+
+    this.entregaInteractivaAutorizando = true;
+    try {
+      const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+        lienzo.toBlob((blob) => {
+          if (!blob) {
+            reject(new Error('vacio'));
+            return;
+          }
+          blob.arrayBuffer().then(resolve, reject);
+        }, 'image/png');
+      });
+      const paquete = await cifrarFirma(bytes, password);
+      const pixelada = pixelarLienzoFirma(lienzo);
+      const programadoId = this.cursoSeleccionado.programado_id;
+      const res: any = await firstValueFrom(this.backendService.autorizarFirmaEntregaDocumentos(programadoId, {
+        ...this.payloadEntregaInteractiva(),
+        ...paquete,
+        pixelada
+      }));
+      this.aplicarFirmaEntrega(res?.firma || { tieneFirma: true, pixelada, paquete });
+      this.entregaFirmaEditando = false;
+      this.entregaLienzoListo = false;
+      await Swal.fire({
+        title: 'Firma autorizada',
+        text: 'Quedó cifrada con tu contraseña de firmas. En pantalla se muestra pixelada.',
+        icon: 'success',
+        confirmButtonColor: '#38512F',
+        timer: 1800,
+        showConfirmButton: false
+      });
+    } catch (err: any) {
+      await Swal.fire({
+        title: 'No se pudo autorizar',
+        text: err?.error?.message || 'No se pudo guardar la firma del formato.',
+        icon: 'error',
+        confirmButtonColor: '#38512F'
+      });
+    } finally {
+      this.entregaInteractivaAutorizando = false;
+    }
+  }
+
+  limpiarLienzoFirma(): void {
+    this.prepararLienzoFirma(true);
+  }
+
+  abrirPanelFirmaEntrega(): void {
+    if (!this.esPerfilAdmin || this.entregaFirmaPixelada) return;
+    this.entregaVistaFormato = false;
+    this.entregaFirmaEditando = true;
+    this.entregaLienzoListo = false;
+    this.sincronizarLienzoFirma();
+  }
+
+  cerrarPanelFirmaEntrega(): void {
+    if (this.entregaInteractivaAutorizando) return;
+    this.entregaFirmaEditando = false;
+    this.trazoFirmaActivo = false;
+    this.ultimoPuntoFirma = null;
+  }
+
+  abrirVistaFormatoEntrega(): void {
+    if (!this.cursoSeleccionado || this.entregaVistaCargando) return;
+    this.entregaFirmaEditando = false;
+    this.entregaVistaFormato = true;
+    this.entregaVistaCargando = true;
+    this.liberarVistaPdfEntrega();
+    this.backendService.vistaPdfEntregaDocumentos(
+      this.cursoSeleccionado.programado_id,
+      this.payloadEntregaInteractiva()
+    ).subscribe({
+      next: (blob) => {
+        this.entregaVistaObjectUrl = URL.createObjectURL(blob);
+        this.entregaVistaUrl = this.sanitizer.bypassSecurityTrustResourceUrl(this.entregaVistaObjectUrl);
+        this.entregaVistaCargando = false;
+      },
+      error: () => {
+        this.entregaVistaCargando = false;
+        this.entregaVistaFormato = false;
+        Swal.fire({
+          title: 'No se pudo abrir la vista',
+          text: 'No se pudo armar el formato desde la plantilla.',
+          icon: 'error',
+          confirmButtonColor: '#38512F'
+        });
+      }
+    });
+  }
+
+  cerrarVistaFormatoEntrega(): void {
+    this.entregaVistaFormato = false;
+    this.entregaVistaCargando = false;
+    this.liberarVistaPdfEntrega();
+  }
+
+  private liberarVistaPdfEntrega(): void {
+    if (this.entregaVistaObjectUrl) {
+      URL.revokeObjectURL(this.entregaVistaObjectUrl);
+      this.entregaVistaObjectUrl = '';
+    }
+    this.entregaVistaUrl = null;
+  }
+
+  iniciarTrazoFirma(event: PointerEvent): void {
+    const punto = this.puntoFirma(event);
+    const lienzo = this.spf03Lienzo?.nativeElement;
+    if (!punto || !lienzo) return;
+    event.preventDefault();
+    lienzo.setPointerCapture?.(event.pointerId);
+    this.trazoFirmaActivo = true;
+    this.ultimoPuntoFirma = punto;
+    const ctx = lienzo.getContext('2d');
+    if (!ctx) return;
+    ctx.beginPath();
+    ctx.moveTo(punto.x, punto.y);
+    ctx.lineTo(punto.x + 0.1, punto.y + 0.1);
+    ctx.stroke();
+  }
+
+  trazarFirma(event: PointerEvent): void {
+    if (!this.trazoFirmaActivo || !this.ultimoPuntoFirma) return;
+    const punto = this.puntoFirma(event);
+    const ctx = this.spf03Lienzo?.nativeElement?.getContext('2d');
+    if (!punto || !ctx) return;
+    event.preventDefault();
+    ctx.beginPath();
+    ctx.moveTo(this.ultimoPuntoFirma.x, this.ultimoPuntoFirma.y);
+    ctx.lineTo(punto.x, punto.y);
+    ctx.stroke();
+    this.ultimoPuntoFirma = punto;
+  }
+
+  soltarTrazoFirma(event: PointerEvent): void {
+    if (this.trazoFirmaActivo) event.preventDefault();
+    this.trazoFirmaActivo = false;
+    this.ultimoPuntoFirma = null;
+  }
+
+  trackByIndiceEntrega(index: number): number {
+    return index;
+  }
+
+  get puedeAgregarItemEntrega(): boolean {
+    return this.esPerfilAdmin && (this.entregaInteractiva.items?.length || 0) < 20;
+  }
+
+  agregarItemEntrega(): void {
+    if (!this.puedeAgregarItemEntrega) return;
+    this.entregaInteractiva.items = [...(this.entregaInteractiva.items || []), ''];
+    this.entregaInteractivaAutosizeTick += 1;
+  }
+
+  quitarItemEntrega(index: number): void {
+    if (!this.esPerfilAdmin) return;
+    const actual = [...(this.entregaInteractiva.items || [])];
+    if (actual.length <= 1) {
+      actual[0] = '';
+      this.entregaInteractiva.items = actual;
+      this.entregaInteractivaAutosizeTick += 1;
+      return;
+    }
+    actual.splice(index, 1);
+    this.entregaInteractiva.items = actual;
+    this.entregaInteractivaAutosizeTick += 1;
+  }
+
+  private crearEntregaInteractivaVacia(): EntregaDocInteractiva {
+    return {
+      nombreEmpresa: '',
+      fechaEntrega: '',
+      personaEntrega: '',
+      personaRecibe: '',
+      observaciones: '',
+      items: ['']
+    };
+  }
+
+  private aplicarEntregaInteractiva(datos: any): void {
+    const base = this.crearEntregaInteractivaVacia();
+    const crudos = Array.isArray(datos?.items)
+      ? datos.items.map((item: unknown) => String(item ?? ''))
+      : (typeof datos?.items === 'string' ? [String(datos.items)] : []);
+    const limpios = crudos.map((item: string) => String(item || ''));
+    const soloVaciosAntiguos = limpios.length === 8 && limpios.every((item: string) => !item.trim());
+    const items = soloVaciosAntiguos || !limpios.length
+      ? ['']
+      : limpios.slice(0, 20);
+    this.entregaInteractiva = {
+      nombreEmpresa: String(this.cursoSeleccionado?.empresa || base.nombreEmpresa || ''),
+      fechaEntrega: this.fechaDocAIso(datos?.fechaEntrega) || this.hoyIsoEntrega(),
+      personaEntrega: String(datos?.personaEntrega || ''),
+      personaRecibe: String(datos?.personaRecibe || ''),
+      observaciones: String(datos?.observaciones || ''),
+      items
+    };
+  }
+
+  private payloadEntregaInteractiva() {
+    const items = (this.entregaInteractiva.items || [])
+      .slice(0, 20)
+      .map((item) => String(item || '').trim());
+    return {
+      nombreEmpresa: String(this.cursoSeleccionado?.empresa || this.entregaInteractiva.nombreEmpresa || '').trim(),
+      fechaEntrega: this.isoAFechaDoc(this.entregaInteractiva.fechaEntrega),
+      personaEntrega: String(this.entregaInteractiva.personaEntrega || '').trim(),
+      personaRecibe: String(this.entregaInteractiva.personaRecibe || '').trim(),
+      observaciones: String(this.entregaInteractiva.observaciones || '').trim(),
+      items: items.length ? items : ['']
+    };
+  }
+
+  private aplicarFirmaEntrega(firma: any): void {
+    const pixel = String(firma?.pixelada || '').trim().replace(/^data:image\/png;base64,/, '');
+    this.entregaFirmaPixelada = pixel ? `data:image/png;base64,${pixel}` : '';
+    const paquete = firma?.paquete;
+    this.entregaFirmaPaquete = this.esPerfilAdmin && paquete?.cifrado
+      ? {
+          cifrado: String(paquete.cifrado),
+          salt: String(paquete.salt || ''),
+          iv: String(paquete.iv || ''),
+          iteraciones: Number(paquete.iteraciones) || 210000
+        }
+      : null;
+    this.entregaFirmaEditando = false;
+  }
+
+  private sincronizarLienzoFirma(): void {
+    if (!this.esPerfilAdmin || !this.entregaFirmaEditando) return;
+    setTimeout(() => this.prepararLienzoFirma(false), 0);
+  }
+
+  private prepararLienzoFirma(forzar: boolean): void {
+    const canvas = this.spf03Lienzo?.nativeElement;
+    if (!canvas) return;
+    if (!forzar && this.entregaLienzoListo && canvas.width > 0) return;
+    const cssW = Math.max(280, Math.floor(canvas.parentElement?.clientWidth || 640));
+    const cssH = 150;
+    this.ratioLienzoFirma = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(cssW * this.ratioLienzoFirma);
+    canvas.height = Math.floor(cssH * this.ratioLienzoFirma);
+    canvas.style.width = '100%';
+    canvas.style.height = `${cssH}px`;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(this.ratioLienzoFirma, 0, 0, this.ratioLienzoFirma, 0, 0);
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#1d2a18';
+    this.entregaLienzoListo = true;
+    this.trazoFirmaActivo = false;
+    this.ultimoPuntoFirma = null;
+  }
+
+  private puntoFirma(event: PointerEvent): { x: number; y: number } | null {
+    const canvas = this.spf03Lienzo?.nativeElement;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const escalaX = (canvas.width / this.ratioLienzoFirma) / rect.width;
+    const escalaY = (canvas.height / this.ratioLienzoFirma) / rect.height;
+    return {
+      x: (event.clientX - rect.left) * escalaX,
+      y: (event.clientY - rect.top) * escalaY
+    };
+  }
+
+  private async claveFirmaEntregaValida(avisarVinculo: boolean): Promise<string | null> {
+    const usuarioId = Number(this.authService.getUsuarioId() || 0);
+    const guardada = await recuperarClaveFirma(usuarioId);
+    if (guardada) {
+      const conGuardada = await this.probarClaveFirmaEntrega(guardada, false);
+      if (conGuardada === 'ok') return guardada;
+      olvidarClaveFirma(usuarioId);
+      if (conGuardada === 'sin') return null;
+    }
+    if (avisarVinculo) {
+      const aviso = await Swal.fire({
+        title: 'Contraseña de firmas',
+        text: 'Esta firma quedará protegida con tu contraseña de firmas actual. Si después la cambias, este documento solo se podrá abrir con la contraseña de ahora.',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Continuar',
+        cancelButtonText: 'Cancelar',
+        confirmButtonColor: '#38512F'
+      });
+      if (!aviso.isConfirmed) return null;
+    }
+    const escrita = await this.pedirClaveFirmaEntrega();
+    if (!escrita) return null;
+    const conEscrita = await this.probarClaveFirmaEntrega(escrita, true);
+    if (conEscrita !== 'ok') return null;
+    await recordarClaveFirma(usuarioId, escrita);
+    return escrita;
+  }
+
+  private async pedirClaveFirmaEntrega(): Promise<string | null> {
+    const pide = await Swal.fire({
+      title: 'Contraseña de tu firma',
+      input: 'password',
+      inputPlaceholder: 'Contraseña de firmas',
+      inputAttributes: { autocapitalize: 'off', autocorrect: 'off' },
+      showCancelButton: true,
+      confirmButtonText: 'Continuar',
+      cancelButtonText: 'Cancelar',
+      confirmButtonColor: '#38512F'
+    });
+    if (!pide.isConfirmed) return null;
+    const password = String(pide.value || '');
+    if (password.length < 8) {
+      await Swal.fire({
+        title: 'Contraseña incompleta',
+        text: 'La contraseña de firmas tiene al menos 8 caracteres.',
+        icon: 'info',
+        confirmButtonColor: '#38512F'
+      });
+      return null;
+    }
+    return password;
+  }
+
+  private async probarClaveFirmaEntrega(password: string, avisar: boolean): Promise<'ok' | 'mal' | 'sin'> {
+    try {
+      const res: any = await firstValueFrom(this.backendService.obtenerFirmaCifradaSgc());
+      await descifrarFirma(res?.paquete, password);
+      return 'ok';
+    } catch (err: any) {
+      const sinFirma = Number(err?.status) === 404;
+      if (sinFirma || avisar) {
+        await Swal.fire({
+          title: sinFirma ? 'Sin firma personal' : 'Contraseña incorrecta',
+          text: sinFirma
+            ? 'Registra tu firma en Firmas antes de autorizar este formato.'
+            : 'La contraseña no abre tu firma.',
+          icon: 'error',
+          confirmButtonColor: '#38512F'
+        });
+      }
+      return sinFirma ? 'sin' : 'mal';
+    }
+  }
+
+  private hoyIsoEntrega(): string {
+    const hoy = new Date();
+    const mes = String(hoy.getMonth() + 1).padStart(2, '0');
+    const dia = String(hoy.getDate()).padStart(2, '0');
+    return `${hoy.getFullYear()}-${mes}-${dia}`;
+  }
+
+  private isoAFechaDoc(iso: string): string {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '').trim());
+    if (!match) return String(iso || '').trim();
+    return `${match[3]}/${match[2]}/${match[1]}`;
+  }
+
+  private fechaDocAIso(valor: string): string {
+    const texto = String(valor || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return texto;
+    const lat = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(texto);
+    if (!lat) return '';
+    return `${lat[3]}-${lat[2]}-${lat[1]}`;
+  }
+
   formatearTamanoEntregaDoc(bytes: number): string {
     if (!bytes) return '';
     if (bytes < 1024) return `${bytes} B`;
@@ -4355,6 +4901,9 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     this.destruirEncuestaPieCharts();
     this.cerrarVisorHistorial();
     this.cerrarEditorDocumentoWord();
+    if (this.mostrarFormatoInteractivoEntrega) {
+      document.body.style.overflow = '';
+    }
   }
 }
 

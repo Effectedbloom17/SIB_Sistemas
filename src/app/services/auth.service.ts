@@ -374,7 +374,7 @@ export class AuthService {
 
   /**
    * Superadministrador (root) o perfil Calidad (sergio56 / calidad).
-   * Usado para acciones destructivas sensibles (eliminar en SGC / repositorio).
+   * Usado para acciones destructivas sensibles (p. ej. eliminar en SGC).
    */
   public esRootOCalidad(): boolean {
     if (this.esRoot()) {

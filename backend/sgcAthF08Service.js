@@ -1,5 +1,5 @@
 /**
- * ATH-F-08 · Eficacia de la capacitación — persistencia en biznaga_sgc y sync con Drive.
+ * ATH-F-08 · Índice de Aprobación de la capacitación — persistencia en biznaga_sgc y sync con Drive.
  * Plantilla externa (solo diseño) + archivo sistema (historial ATHF08-MMAA / _N + histograma).
  * Patrón: sgcAthF06Service / sgcF03Service / sgcDgF05Service.
  *

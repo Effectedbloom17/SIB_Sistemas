@@ -27,6 +27,261 @@
                  class="ambiental-dashboard ambiental-dashboard-enter"
                  [class.ambiental-dashboard--search-open]="empresaPanelBusquedaAbierto"
                  aria-label="Resumen de estatus de trámites">
+          <!-- Indicadores: tiempo vs desfase + prioridad + carrusel de distribución -->
+          <div class="ambiental-dashboard__body">
+            <ng-container *ngIf="hayEmpresaActiva; else dashBodySinEmpresa">
+              <div class="ambiental-dash-dual">
+                <div class="ambiental-dash-panel ambiental-dash-panel--prioridad">
+                  <div class="ambiental-dash-panel__header">
+                    <span class="ambiental-dash-panel__icon ambiental-dash-panel__icon--prioridad">
+                      <i class="fas fa-flag"></i>
+                    </span>
+                    <div class="ambiental-dash-panel__head-text">
+                      <span class="ambiental-dash-panel__title">Prioridad de entrega</span>
+                      <span class="ambiental-dash-panel__sub">
+                        {{ dashTotalPrioridad }} trámite{{ dashTotalPrioridad !== 1 ? 's' : '' }} abierto{{ dashTotalPrioridad !== 1 ? 's' : '' }} con fecha
+                      </span>
+                    </div>
+                    <span class="ambiental-dash-panel__badge"
+                          *ngIf="dashPrioridadDominante as dom"
+                          [style.--prio-color]="dom.color">
+                      {{ dom.label }}
+                    </span>
+                  </div>
+
+                  <ng-container *ngIf="!cargandoTramites && dashTotalPrioridad > 0; else dashPrioridadEmpty">
+                    <div class="ambiental-dash-prioridad-stack">
+                      <div class="ambiental-dash-prioridad-chart-wrap">
+                        <apx-chart *ngIf="prioridadChartReady"
+                          [series]="prioridadChart.series"
+                          [chart]="prioridadChart.chart"
+                          [colors]="prioridadChart.colors"
+                          [plotOptions]="prioridadChart.plotOptions"
+                          [dataLabels]="prioridadChart.dataLabels"
+                          [xaxis]="prioridadChart.xaxis"
+                          [yaxis]="prioridadChart.yaxis"
+                          [grid]="prioridadChart.grid"
+                          [legend]="prioridadChart.legend"
+                          [tooltip]="prioridadChart.tooltip"
+                          [fill]="prioridadChart.fill"
+                          [stroke]="prioridadChart.stroke">
+                        </apx-chart>
+                      </div>
+                      <div class="ambiental-dash-prioridad-legend" aria-label="Niveles de prioridad">
+                        <button type="button"
+                                class="ambiental-prio-chip"
+                                *ngFor="let item of dashResumenPrioridad; trackBy: trackByPrioridadKey"
+                                [class.ambiental-prio-chip--empty]="item.cantidad === 0"
+                                [class.ambiental-prio-chip--open]="prioridadChipActivo === item.key"
+                                [style.--prio-color]="item.color"
+                                [attr.aria-expanded]="prioridadChipActivo === item.key"
+                                [attr.aria-label]="item.label + ', ' + item.rango + ', ' + item.cantidad"
+                                (click)="togglePrioridadChip(item.key, $event)">
+                          <span class="ambiental-prio-chip__dot" aria-hidden="true"></span>
+                          <span class="ambiental-prio-chip__label">{{ item.labelCorto }}</span>
+                          <span class="ambiental-prio-chip__count">{{ item.cantidad }}</span>
+                          <span class="ambiental-prio-chip__tip" role="tooltip">
+                            <strong>{{ item.label }}</strong> · {{ item.rango }}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </ng-container>
+
+                  <ng-template #dashPrioridadEmpty>
+                    <div class="ambiental-dash-empty">
+                      <i class="fas fa-flag" aria-hidden="true"></i>
+                      <span *ngIf="cargandoTramites">Cargando prioridades…</span>
+                      <span *ngIf="!cargandoTramites">Sin trámites abiertos con fecha límite</span>
+                      <p class="ambiental-dash-prioridad-hint"
+                         *ngIf="!cargandoTramites && dashSinFechaPrioridad > 0">
+                        Hay {{ dashSinFechaPrioridad }} trámite{{ dashSinFechaPrioridad !== 1 ? 's' : '' }}
+                        abierto{{ dashSinFechaPrioridad !== 1 ? 's' : '' }} sin fecha asignada.
+                      </p>
+                    </div>
+                  </ng-template>
+                </div>
+
+                <div class="ambiental-dash-panel ambiental-dash-panel--donut ambiental-dash-panel--tiempo">
+                  <div class="ambiental-dash-panel__header">
+                    <span class="ambiental-dash-panel__icon ambiental-dash-panel__icon--donut"><i class="fas fa-chart-pie"></i></span>
+                    <div class="ambiental-dash-panel__head-text">
+                      <span class="ambiental-dash-panel__title">{{ distCarruselSlideActivo.titulo }}</span>
+                      <span class="ambiental-dash-panel__sub">{{ distCarruselSlideActivo.sub }}</span>
+                    </div>
+                    <div class="ambiental-dist-nav" role="group" aria-label="Cambiar gráfico">
+                      <button type="button" class="ambiental-dist-nav__btn" (click)="distCarruselAnterior()" aria-label="Gráfico anterior">
+                        <i class="fas fa-chevron-left" aria-hidden="true"></i>
+                      </button>
+                      <button type="button" class="ambiental-dist-nav__btn" (click)="distCarruselSiguiente()" aria-label="Gráfico siguiente">
+                        <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                      </button>
+                    </div>
+                  </div>
+
+                  <ng-container *ngIf="!cargandoTramites && dashTotalTramites > 0; else dashStatusEmpty">
+                    <div class="ambiental-dist-slides">
+                      <!-- Slide: pastel tiempo vs desfase (montado siempre para evitar remount brusco) -->
+                      <div class="ambiental-dist-slide"
+                           [class.ambiental-dist-slide--active]="distCarruselSlideActivo.id === 'tiempo'"
+                           [attr.aria-hidden]="distCarruselSlideActivo.id !== 'tiempo'">
+                        <ng-container *ngIf="dashTotalTiempo > 0; else dashTiempoEmpty">
+                          <div class="ambiental-tiempo-pie">
+                            <div class="ambiental-tiempo-pie__stage">
+                              <div class="ambiental-dash-donut-chart-wrap ambiental-tiempo-pie__chart"
+                                   role="img"
+                                   [attr.aria-label]="'En plazo ' + dashTiempoEnPlazo + ', en desfase ' + dashTiempoEnDesfase"
+                                   [style.--pct-plazo]="dashPctEnPlazo"
+                                   [style.--pct-desfase]="dashPctEnDesfase">
+                                <div class="ambiental-tiempo-pie__ring" aria-hidden="true"></div>
+                                <button type="button"
+                                        class="ambiental-tiempo-pie__hit ambiental-tiempo-pie__hit--plazo"
+                                        [attr.title]="'En plazo: ' + dashTiempoEnPlazo"
+                                        (click)="aplicarFiltroDashboard('cerrado-plazo')"
+                                        (mouseenter)="onTiempoPieHover(0)"
+                                        (mouseleave)="resetTiempoCentro()"
+                                        [disabled]="dashTiempoEnPlazo <= 0"
+                                        aria-label="Filtrar cerrados en plazo"></button>
+                                <button type="button"
+                                        class="ambiental-tiempo-pie__hit ambiental-tiempo-pie__hit--desfase"
+                                        [attr.title]="'En desfase: ' + dashTiempoEnDesfase"
+                                        (click)="aplicarFiltroDashboard('cerrado-desfase')"
+                                        (mouseenter)="onTiempoPieHover(1)"
+                                        (mouseleave)="resetTiempoCentro()"
+                                        [disabled]="dashTiempoEnDesfase <= 0"
+                                        aria-label="Filtrar cerrados en desfase"></button>
+                                <div class="ambiental-donut-center" aria-live="polite">
+                                  <span class="ambiental-donut-center__val">{{ tiempoCentroValor }}</span>
+                                  <span class="ambiental-donut-center__lbl">{{ tiempoCentroEtiqueta }}</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div class="ambiental-tiempo-pie__metrics" role="group" aria-label="Detalle tiempo vs desfase">
+                              <button type="button"
+                                      class="ambiental-tiempo-metric ambiental-tiempo-metric--plazo"
+                                      [class.ambiental-tiempo-metric--active]="filtroDashboardActivo === 'cerrado-plazo'"
+                                      (click)="aplicarFiltroDashboard('cerrado-plazo')">
+                                <span class="ambiental-tiempo-metric__head">
+                                  <span class="ambiental-tiempo-metric__icon" aria-hidden="true"><i class="fas fa-clock"></i></span>
+                                  <span class="ambiental-tiempo-metric__copy">
+                                    <span class="ambiental-tiempo-metric__label">En plazo</span>
+                                    <span class="ambiental-tiempo-metric__sub">Cerrados a tiempo</span>
+                                  </span>
+                                  <span class="ambiental-tiempo-metric__valor">{{ dashTiempoEnPlazo }}</span>
+                                </span>
+                                <span class="ambiental-tiempo-metric__bar" aria-hidden="true">
+                                  <span class="ambiental-tiempo-metric__bar-fill" [style.width.%]="dashPctEnPlazo"></span>
+                                </span>
+                                <span class="ambiental-tiempo-metric__foot">
+                                  <span>{{ dashPctEnPlazo }}% del total cerrado</span>
+                                </span>
+                              </button>
+                              <button type="button"
+                                      class="ambiental-tiempo-metric ambiental-tiempo-metric--desfase"
+                                      [class.ambiental-tiempo-metric--active]="filtroDashboardActivo === 'cerrado-desfase'"
+                                      (click)="aplicarFiltroDashboard('cerrado-desfase')">
+                                <span class="ambiental-tiempo-metric__head">
+                                  <span class="ambiental-tiempo-metric__icon" aria-hidden="true"><i class="fas fa-exclamation-triangle"></i></span>
+                                  <span class="ambiental-tiempo-metric__copy">
+                                    <span class="ambiental-tiempo-metric__label">En desfase</span>
+                                    <span class="ambiental-tiempo-metric__sub">Cerrados fuera de tiempo</span>
+                                  </span>
+                                  <span class="ambiental-tiempo-metric__valor">{{ dashTiempoEnDesfase }}</span>
+                                </span>
+                                <span class="ambiental-tiempo-metric__bar" aria-hidden="true">
+                                  <span class="ambiental-tiempo-metric__bar-fill" [style.width.%]="dashPctEnDesfase"></span>
+                                </span>
+                                <span class="ambiental-tiempo-metric__foot">
+                                  <span>{{ dashPctEnDesfase }}% del total cerrado</span>
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        </ng-container>
+                        <ng-template #dashTiempoEmpty>
+                          <div class="ambiental-dash-empty">
+                            <i class="fas fa-balance-scale" aria-hidden="true"></i>
+                            <span>Sin trámites cerrados para comparar tiempo vs desfase</span>
+                          </div>
+                        </ng-template>
+                      </div>
+
+                      <!-- Slide: por estatus -->
+                      <div class="ambiental-dist-slide"
+                           [class.ambiental-dist-slide--active]="distCarruselSlideActivo.id === 'estatus'"
+                           [attr.aria-hidden]="distCarruselSlideActivo.id !== 'estatus'">
+                        <div class="ambiental-dash-donut-stack">
+                          <div class="ambiental-dash-donut-zone">
+                            <div class="ambiental-dash-donut-chart-wrap">
+                              <apx-chart *ngIf="chartsReady"
+                                [series]="estatusChart.series" [chart]="estatusChart.chart"
+                                [labels]="estatusChart.labels" [colors]="estatusChart.colors"
+                                [plotOptions]="estatusChart.plotOptions" [fill]="estatusChart.fill"
+                                [dataLabels]="estatusChart.dataLabels" [stroke]="estatusChart.stroke"
+                                [legend]="estatusChart.legend" [tooltip]="estatusChart.tooltip"
+                                [responsive]="estatusChart.responsive">
+                              </apx-chart>
+                              <div class="ambiental-donut-center" aria-live="polite">
+                                <span class="ambiental-donut-center__val">{{ donutCentroValor }}</span>
+                                <span class="ambiental-donut-center__lbl">{{ donutCentroEtiqueta }}</span>
+                              </div>
+                            </div>
+                          </div>
+                          <div class="ambiental-dash-stats-legend">
+                            <button type="button"
+                                    *ngFor="let item of dashResumenEstatus"
+                                    class="ambiental-dash-stat-card"
+                                    [class.ambiental-dash-stat-card--cerrado]="item.clase === 'cerrado'"
+                                    [class.ambiental-dash-stat-card--abierto]="item.clase === 'abierto'"
+                                    [class.ambiental-dash-stat-card--vencido]="item.clase === 'vencido'"
+                                    [class.ambiental-dash-stat-card--active]="filtroDashboardActivo === item.filtro"
+                                    (click)="aplicarFiltroDashboard(item.filtro)">
+                              <span class="ambiental-dash-stat-card__dot"></span>
+                              <span class="ambiental-dash-stat-card__label">{{ item.label }}</span>
+                              <span class="ambiental-dash-stat-card__count">{{ item.cantidad }}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="ambiental-dist-dots" role="tablist" aria-label="Seleccionar gráfico">
+                      <button type="button"
+                              *ngFor="let slide of distCarruselSlides; let i = index"
+                              class="ambiental-dist-dots__dot"
+                              [class.ambiental-dist-dots__dot--active]="distCarruselIndex === i"
+                              role="tab"
+                              [attr.aria-selected]="distCarruselIndex === i"
+                              [attr.aria-label]="slide.titulo"
+                              (click)="irDistCarrusel(i)">
+                      </button>
+                      <button type="button" class="ambiental-dash-panel__reset"
+                              *ngIf="filtroDashboardActivo !== 'todos'"
+                              (click)="aplicarFiltroDashboard('todos')">
+                        Ver todos
+                      </button>
+                    </div>
+                  </ng-container>
+
+                  <ng-template #dashStatusEmpty>
+                    <div class="ambiental-dash-empty">
+                      <i class="fas fa-chart-pie" aria-hidden="true"></i>
+                      <span>{{ cargandoTramites ? 'Cargando datos…' : 'Sin trámites registrados' }}</span>
+                    </div>
+                  </ng-template>
+                </div>
+              </div>
+            </ng-container>
+
+            <ng-template #dashBodySinEmpresa>
+              <div class="ambiental-dash-empty ambiental-dash-empty--panel">
+                <i class="fas fa-building" aria-hidden="true"></i>
+                <span>Selecciona una empresa para visualizar el panel</span>
+              </div>
+            </ng-template>
+          </div>
+
           <div class="ambiental-spf28-topbar">
             <div class="ambiental-spf28-topbar__main">
               <span class="ambiental-spf28-topbar__code">SP-F-28 · Rev. 00</span>
@@ -146,147 +401,6 @@
               </div>
             </div>
           </header>
-
-          <div class="ambiental-dashboard__body">
-            <ng-container *ngIf="hayEmpresaActiva; else dashBodySinEmpresa">
-              <div class="ambiental-dash-dual">
-                <div class="ambiental-dash-panel ambiental-dash-panel--prioridad">
-                  <div class="ambiental-dash-panel__header">
-                    <span class="ambiental-dash-panel__icon ambiental-dash-panel__icon--prioridad">
-                      <i class="fas fa-flag"></i>
-                    </span>
-                    <div class="ambiental-dash-panel__head-text">
-                      <span class="ambiental-dash-panel__title">Prioridad de entrega</span>
-                      <span class="ambiental-dash-panel__sub">
-                        {{ dashTotalPrioridad }} trámite{{ dashTotalPrioridad !== 1 ? 's' : '' }} abierto{{ dashTotalPrioridad !== 1 ? 's' : '' }} con fecha
-                      </span>
-                    </div>
-                    <span class="ambiental-dash-panel__badge"
-                          *ngIf="dashPrioridadDominante as dom"
-                          [style.--prio-color]="dom.color">
-                      {{ dom.label }}
-                    </span>
-                  </div>
-
-                  <ng-container *ngIf="!cargandoTramites && dashTotalPrioridad > 0; else dashPrioridadEmpty">
-                    <div class="ambiental-dash-prioridad-stack">
-                      <div class="ambiental-dash-prioridad-chart-wrap">
-                        <apx-chart *ngIf="prioridadChartReady"
-                          [series]="prioridadChart.series"
-                          [chart]="prioridadChart.chart"
-                          [colors]="prioridadChart.colors"
-                          [plotOptions]="prioridadChart.plotOptions"
-                          [dataLabels]="prioridadChart.dataLabels"
-                          [xaxis]="prioridadChart.xaxis"
-                          [yaxis]="prioridadChart.yaxis"
-                          [grid]="prioridadChart.grid"
-                          [legend]="prioridadChart.legend"
-                          [tooltip]="prioridadChart.tooltip"
-                          [fill]="prioridadChart.fill"
-                          [stroke]="prioridadChart.stroke">
-                        </apx-chart>
-                      </div>
-                      <div class="ambiental-dash-prioridad-legend" aria-label="Niveles de prioridad">
-                        <button type="button"
-                                class="ambiental-prio-chip"
-                                *ngFor="let item of dashResumenPrioridad; trackBy: trackByPrioridadKey"
-                                [class.ambiental-prio-chip--empty]="item.cantidad === 0"
-                                [class.ambiental-prio-chip--open]="prioridadChipActivo === item.key"
-                                [style.--prio-color]="item.color"
-                                [attr.aria-expanded]="prioridadChipActivo === item.key"
-                                [attr.aria-label]="item.label + ', ' + item.rango + ', ' + item.cantidad"
-                                (click)="togglePrioridadChip(item.key, $event)">
-                          <span class="ambiental-prio-chip__dot" aria-hidden="true"></span>
-                          <span class="ambiental-prio-chip__label">{{ item.labelCorto }}</span>
-                          <span class="ambiental-prio-chip__count">{{ item.cantidad }}</span>
-                          <span class="ambiental-prio-chip__tip" role="tooltip">
-                            <strong>{{ item.label }}</strong> · {{ item.rango }}
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-                  </ng-container>
-
-                  <ng-template #dashPrioridadEmpty>
-                    <div class="ambiental-dash-empty">
-                      <i class="fas fa-flag" aria-hidden="true"></i>
-                      <span *ngIf="cargandoTramites">Cargando prioridades…</span>
-                      <span *ngIf="!cargandoTramites">Sin trámites abiertos con fecha límite</span>
-                      <p class="ambiental-dash-prioridad-hint"
-                         *ngIf="!cargandoTramites && dashSinFechaPrioridad > 0">
-                        Hay {{ dashSinFechaPrioridad }} trámite{{ dashSinFechaPrioridad !== 1 ? 's' : '' }}
-                        abierto{{ dashSinFechaPrioridad !== 1 ? 's' : '' }} sin fecha asignada.
-                      </p>
-                    </div>
-                  </ng-template>
-                </div>
-
-                <div class="ambiental-dash-panel ambiental-dash-panel--donut">
-                  <div class="ambiental-dash-panel__header">
-                    <span class="ambiental-dash-panel__icon ambiental-dash-panel__icon--donut"><i class="fas fa-chart-pie"></i></span>
-                    <div>
-                      <span class="ambiental-dash-panel__title">Distribución por estatus</span>
-                      <span class="ambiental-dash-panel__sub">{{ dashTotalTramites }} trámites registrados</span>
-                    </div>
-                    <button type="button" class="ambiental-dash-panel__reset"
-                            *ngIf="filtroDashboardActivo !== 'todos'"
-                            (click)="aplicarFiltroDashboard('todos')">
-                      Ver todos
-                    </button>
-                  </div>
-
-                  <ng-container *ngIf="!cargandoTramites && dashTotalTramites > 0; else dashStatusEmpty">
-                    <div class="ambiental-dash-donut-stack">
-                      <div class="ambiental-dash-donut-zone">
-                        <div class="ambiental-dash-donut-chart-wrap">
-                          <apx-chart *ngIf="chartsReady"
-                            [series]="estatusChart.series" [chart]="estatusChart.chart"
-                            [labels]="estatusChart.labels" [colors]="estatusChart.colors"
-                            [plotOptions]="estatusChart.plotOptions" [fill]="estatusChart.fill"
-                            [dataLabels]="estatusChart.dataLabels" [stroke]="estatusChart.stroke"
-                            [legend]="estatusChart.legend" [tooltip]="estatusChart.tooltip"
-                            [responsive]="estatusChart.responsive">
-                          </apx-chart>
-                          <div class="ambiental-donut-center" aria-live="polite">
-                            <span class="ambiental-donut-center__val">{{ donutCentroValor }}</span>
-                            <span class="ambiental-donut-center__lbl">{{ donutCentroEtiqueta }}</span>
-                          </div>
-                        </div>
-                      </div>
-                      <div class="ambiental-dash-stats-legend">
-                        <button type="button"
-                                *ngFor="let item of dashResumenEstatus"
-                                class="ambiental-dash-stat-card"
-                                [class.ambiental-dash-stat-card--cerrado]="item.clase === 'cerrado'"
-                                [class.ambiental-dash-stat-card--abierto]="item.clase === 'abierto'"
-                                [class.ambiental-dash-stat-card--vencido]="item.clase === 'vencido'"
-                                [class.ambiental-dash-stat-card--active]="filtroDashboardActivo === item.filtro"
-                                (click)="aplicarFiltroDashboard(item.filtro)">
-                          <span class="ambiental-dash-stat-card__dot"></span>
-                          <span class="ambiental-dash-stat-card__label">{{ item.label }}</span>
-                          <span class="ambiental-dash-stat-card__count">{{ item.cantidad }}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </ng-container>
-
-                  <ng-template #dashStatusEmpty>
-                    <div class="ambiental-dash-empty">
-                      <i class="fas fa-chart-pie" aria-hidden="true"></i>
-                      <span>{{ cargandoTramites ? 'Cargando datos…' : 'Sin trámites registrados' }}</span>
-                    </div>
-                  </ng-template>
-                </div>
-              </div>
-            </ng-container>
-
-            <ng-template #dashBodySinEmpresa>
-              <div class="ambiental-dash-empty ambiental-dash-empty--panel">
-                <i class="fas fa-building" aria-hidden="true"></i>
-                <span>Selecciona una empresa para visualizar el panel</span>
-              </div>
-            </ng-template>
-          </div>
         </section>
 
         <!-- ===================== SP-F-15 ===================== -->
@@ -531,7 +645,7 @@
                   <div class="ambiental-search ambiental-search--inline">
                     <i class="fas fa-search"></i>
                     <input type="text" placeholder="Buscar oficio, acción u observaciones..."
-                           [(ngModel)]="busquedaTramites" (ngModelChange)="filtrarTramites()" autocomplete="off">
+                           [(ngModel)]="busquedaTramites" (ngModelChange)="onBusquedaTramitesChange()" autocomplete="off">
                   </div>
 
                   <div class="ambiental-combo ambiental-combo--sm ambiental-combo--estatus"
@@ -608,13 +722,14 @@
                 </div>
               </div>
 
-            <div class="ambiental-format__body">
-              <div *ngIf="cargandoTramites" class="ambiental-state ambiental-state--loading py-5">
+            <div class="ambiental-format__body"
+                 [class.ambiental-format__body--busy]="cargandoTramites && tramitesEdit.length > 0">
+              <div *ngIf="cargandoTramites && tramitesEdit.length === 0" class="ambiental-state ambiental-state--loading py-5">
                 <i class="fas fa-spinner fa-spin fa-2x text-muted"></i>
                 <p class="text-muted mt-2 mb-0">Cargando trámites…</p>
               </div>
 
-              <div *ngIf="!cargandoTramites && tramitesEdit.length === 0" class="ambiental-state py-5">
+              <div *ngIf="!cargandoTramites && tramitesEdit.length === 0" class="ambiental-state py-5 ambiental-state--fade">
                 <i class="fas fa-inbox fa-2x text-muted"></i>
                 <p class="text-muted mt-2 mb-2">
                   {{ esVistaTodasEmpresas ? 'No hay trámites registrados en ninguna empresa.' : 'No hay trámites registrados para esta empresa.' }}
@@ -625,7 +740,8 @@
                 </button>
               </div>
 
-              <div class="ambiental-format-table-wrap" *ngIf="!cargandoTramites && tramitesEdit.length > 0">
+              <div class="ambiental-format-table-wrap ambiental-format-table-wrap--soft"
+                   *ngIf="tramitesEdit.length > 0">
                 <table class="ambiental-format-table"
                        [class.ambiental-format-table--todas]="esVistaTodasEmpresas">
                   <thead>
@@ -648,7 +764,15 @@
                         [class.is-selected]="tramiteSeleccionado?.tramite_id === t.tramite_id"
                         [attr.title]="puedeEditar ? 'Clic para editar' : null"
                         (click)="seleccionarTramite(t)">
-                      <td class="col-item"><span class="ambiental-num">{{ t.item }}</span></td>
+                      <td class="col-item">
+                        <span class="ambiental-item-cell">
+                          <span class="ambiental-item-semaforo"
+                                [ngClass]="'ambiental-item-semaforo--' + semaforoFechaLimite(t)"
+                                [attr.title]="tituloSemaforoFechaLimite(t)"
+                                aria-hidden="true"></span>
+                          <span class="ambiental-num">{{ t.item }}</span>
+                        </span>
+                      </td>
                       <td class="col-oficio">
                         <span class="ambiental-cell-text ambiental-cell-text--oficio">{{ t.oficio || '—' }}</span>
                       </td>
@@ -665,7 +789,7 @@
                           {{ t.responsable }}
                         </span>
                       </td>
-                      <td class="col-fecha" [class.text-danger]="esVencido(t)">
+                      <td class="col-fecha">
                         {{ formatearFecha(t.fecha_vencimiento) }}
                       </td>
                       <td class="col-estatus">

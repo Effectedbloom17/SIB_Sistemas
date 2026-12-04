@@ -1419,7 +1419,8 @@ export class SeguridadAsignacionComponent implements OnInit, OnDestroy {
         && this.normas.length > 0
         && this.normas.every((n) => n.empleados.length === 1);
     }
-    if (indice === 1) return this.normas.every((n) => n.requisito_ids.length > 0);
+    // Puntos opcionales: se pueden completar después (consultores / actualizar gestión).
+    if (indice === 1) return this.normas.length > 0;
     return true;
   }
 
@@ -1430,7 +1431,7 @@ export class SeguridadAsignacionComponent implements OnInit, OnDestroy {
       else if (!this.normas.length) text = 'Seleccione al menos una normativa.';
       else text = 'Cada normativa necesita un responsable. La misma persona puede quedar en varias.';
     } else if (indice === 1) {
-      text = 'Marque al menos un punto en cada normativa seleccionada.';
+      text = 'Seleccione al menos una normativa antes de continuar.';
     }
     Swal.fire({
       icon: 'info',
@@ -1533,29 +1534,44 @@ export class SeguridadAsignacionComponent implements OnInit, OnDestroy {
           return;
         }
       }
-    } else if (!this.pasoValido(1)) {
+    } else if (!this.pasoValido(1) || !this.totalPuntosMarcados()) {
+      // Consultores: pueden pasar a Resumen sin puntos, pero al actualizar gestión sí deben marcar alguno.
       this.paso = 1;
-      this.avisarPaso(1);
+      if (!this.pasoValido(1)) this.avisarPaso(1);
+      else {
+        Swal.fire({
+          icon: 'info',
+          title: 'Falta completar la asignación',
+          text: 'Marque al menos un punto en sus normativas antes de actualizar gestión.',
+          confirmButtonColor: '#b91c1c'
+        });
+      }
       return;
     }
 
     const esResponsable = !this.puedeEditarAsignacion;
+    const sinPuntos = this.normasSinPuntos();
     const retiradas = esResponsable
       ? 0
       : [...this.publicadasIds].filter((id) => !this.normas.some((n) => n.normativa_id === id)).length;
     const extra = retiradas
       ? ` Se retirarán ${retiradas} normativa(s) que ya estaban en gestión y quedaron fuera.`
       : '';
+    const puntosTxt = sinPuntos
+      ? (sinPuntos === this.normas.length
+        ? ' Sin puntos por ahora: se podrán completar después.'
+        : ` ${sinPuntos} normativa(s) van sin puntos (se pueden completar después).`)
+      : '';
     const cicloTxt = esResponsable
-      ? ` Sus ${this.normas.length} normativa(s) con puntos quedarán actualizadas en Gestión de Normativas.`
+      ? ` Sus ${this.normas.length} normativa(s) quedarán actualizadas en Gestión de Normativas.`
       : (this.nuevoCiclo
         ? ` Ciclo ${this.anioCiclo}: se reinician fechas, evidencias del año y observaciones; se conserva el nivel de acción.`
         : ` Quedará registrada en el historial ${this.anioCiclo}.`);
     Swal.fire({
       title: esResponsable ? 'Actualizar Gestión de Normativas' : 'Publicar en Gestión de Normativas',
       text: esResponsable
-        ? `Se actualizarán ${this.normas.length} normativa(s) de ${this.empresa.nombre_empresa} con los puntos que marcó.${cicloTxt}`
-        : `Se asignarán ${this.normas.length} normativa(s) a ${this.empresa.nombre_empresa}.${extra}${cicloTxt} Se generará la matriz Word/PDF en Normativas ${this.anioCiclo}.`,
+        ? `Se actualizarán ${this.normas.length} normativa(s) de ${this.empresa.nombre_empresa}.${puntosTxt}${cicloTxt}`
+        : `Se asignarán ${this.normas.length} normativa(s) a ${this.empresa.nombre_empresa}.${extra}${puntosTxt}${cicloTxt} Se generará la matriz Word/PDF en Normativas ${this.anioCiclo}.`,
       icon: 'question',
       showCancelButton: true,
       confirmButtonText: esResponsable ? 'Actualizar gestión' : 'Publicar',
