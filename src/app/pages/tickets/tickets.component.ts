@@ -63,7 +63,7 @@ export class TicketsComponent implements OnInit, OnDestroy {
     { valor: 'cerrado', label: 'Realizado' }
   ];
 
-  anioGrafico = new Date().getFullYear();
+  anioGrafico: number | 'todos' = new Date().getFullYear();
   indiceCarrusel = 0;
   readonly diapositivasCarrusel = [
     { titulo: 'Evolución mensual' },
@@ -129,10 +129,15 @@ export class TicketsComponent implements OnInit, OnDestroy {
     this.destroy$.complete();
   }
 
+  get etiquetaAnio(): string {
+    return this.anioGrafico === 'todos' ? 'Todos' : String(this.anioGrafico);
+  }
+
   get ticketsFiltrados(): TicketItem[] {
     const q = this.busqueda.trim().toLowerCase();
-    if (!q) return this.tickets;
     return this.tickets.filter((t) => {
+      if (!this.ticketEnAnio(t)) return false;
+      if (!q) return true;
       const autor = this.autorLabel(t).toLowerCase();
       return (
         String(t.ticket_id).includes(q) ||
@@ -144,6 +149,12 @@ export class TicketsComponent implements OnInit, OnDestroy {
         this.estadoLabel(t.estado).toLowerCase().includes(q)
       );
     });
+  }
+
+  private ticketEnAnio(ticket: TicketItem): boolean {
+    if (this.anioGrafico === 'todos') return true;
+    const fecha = new Date(ticket.created_at);
+    return !Number.isNaN(fecha.getTime()) && fecha.getFullYear() === this.anioGrafico;
   }
 
   get total(): number {
@@ -160,6 +171,14 @@ export class TicketsComponent implements OnInit, OnDestroy {
 
   get realizados(): number {
     return this.ticketsFiltrados.filter((t) => t.estado === 'cerrado').length;
+  }
+
+  get enTiempo(): number {
+    return this.ticketsFiltrados.filter((t) => this.cumplimientoRealizado(t)?.aTiempo === true).length;
+  }
+
+  get enDestiempo(): number {
+    return this.ticketsFiltrados.filter((t) => this.cumplimientoRealizado(t)?.aTiempo === false).length;
   }
 
   get fallas(): number {
@@ -232,7 +251,7 @@ export class TicketsComponent implements OnInit, OnDestroy {
       {
         titulo: 'En vista',
         valor: this.total,
-        subtitulo: `tickets · ${this.anioGrafico}`,
+        subtitulo: `tickets · ${this.etiquetaAnio}`,
         icono: 'fa-eye',
         color: '#0f766e',
         gradiente: 'linear-gradient(135deg, #0f766e 0%, #2dd4bf 100%)'
@@ -240,8 +259,30 @@ export class TicketsComponent implements OnInit, OnDestroy {
     ];
   }
 
+  get tarjetasCumplimiento(): Array<{ titulo: string; valor: number; subtitulo: string; icono: string; color: string; gradiente: string }> {
+    const pct = (n: number) => (this.realizados ? Math.round((n / this.realizados) * 100) : 0);
+    return [
+      {
+        titulo: 'En tiempo',
+        valor: this.enTiempo,
+        subtitulo: `${pct(this.enTiempo)}% de realizados`,
+        icono: 'fa-check',
+        color: '#15803d',
+        gradiente: 'linear-gradient(135deg, #15803d 0%, #4ade80 100%)'
+      },
+      {
+        titulo: 'En destiempo',
+        valor: this.enDestiempo,
+        subtitulo: `${pct(this.enDestiempo)}% de realizados`,
+        icono: 'fa-hourglass-half',
+        color: '#b91c1c',
+        gradiente: 'linear-gradient(135deg, #be123c 0%, #fb7185 100%)'
+      }
+    ];
+  }
+
   get tarjetasFila(): Array<{ titulo: string; valor: number; subtitulo: string; icono: string; color: string; gradiente: string }> {
-    return [...this.tarjetasResumen, ...this.tarjetasCarrusel];
+    return [...this.tarjetasResumen, ...this.tarjetasCarrusel, ...this.tarjetasCumplimiento];
   }
 
   get leyendaTipo(): Array<{ label: string; total: number; pct: number; tono: string; detalle: string }> {
@@ -268,7 +309,7 @@ export class TicketsComponent implements OnInit, OnDestroy {
 
   get topSolicitantes(): Array<{ id: number; nombre: string; puesto: string; foto: string; iniciales: string; total: number }> {
     const mapa = new Map<number, { id: number; nombre: string; puesto: string; foto: string; iniciales: string; total: number }>();
-    for (const ticket of this.tickets) {
+    for (const ticket of this.ticketsFiltrados) {
       const id = Number(ticket.usuario_id);
       if (!Number.isFinite(id) || id <= 0) continue;
       const actual = mapa.get(id);
@@ -759,7 +800,7 @@ export class TicketsComponent implements OnInit, OnDestroy {
     const limite = this.limitePrioridad(clave);
     if (!escala || !limite) return null;
     if (ticket.estado === 'cerrado') {
-      return { texto: `Plazo ${escala.plazo}`, nivel: 'calma' };
+      return null;
     }
     const dias = this.diasDesde(ticket.created_at);
     if (limite.max != null && dias > limite.max) {
@@ -769,6 +810,17 @@ export class TicketsComponent implements OnInit, OnDestroy {
       return { texto: `Por vencer · ${escala.plazo}`, nivel: 'pronto' };
     }
     return { texto: `Plazo ${escala.plazo}`, nivel: 'calma' };
+  }
+
+  cumplimientoRealizado(ticket: TicketItem): { texto: 'En tiempo' | 'En destiempo'; aTiempo: boolean } | null {
+    if (ticket.estado !== 'cerrado') return null;
+    const limite = this.limitePrioridad(this.prioridadClave(ticket.prioridad));
+    if (!limite || limite.max == null) {
+      return { texto: 'En tiempo', aTiempo: true };
+    }
+    const dias = this.diasEntre(ticket.created_at, ticket.updated_at || ticket.created_at);
+    const aTiempo = dias <= limite.max;
+    return { texto: aTiempo ? 'En tiempo' : 'En destiempo', aTiempo };
   }
 
   private limitePrioridad(clave: string): { aviso: number; max: number | null } | null {
@@ -791,6 +843,19 @@ export class TicketsComponent implements OnInit, OnDestroy {
     return Math.max(0, Math.round((inicioHoy - inicio) / 86400000));
   }
 
+  private diasEntre(desde?: string, hasta?: string): number {
+    const inicio = this.inicioDia(desde);
+    const fin = this.inicioDia(hasta);
+    if (inicio == null || fin == null) return 0;
+    return Math.max(0, Math.round((fin - inicio) / 86400000));
+  }
+
+  private inicioDia(valor?: string): number | null {
+    const fecha = new Date(valor || '');
+    if (Number.isNaN(fecha.getTime())) return null;
+    return new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate()).getTime();
+  }
+
   tipoLabel(tipo?: string): string {
     return this.esFalla(tipo) ? 'Falla' : 'Sugerencia de mejora';
   }
@@ -810,9 +875,12 @@ export class TicketsComponent implements OnInit, OnDestroy {
   }
 
   elegirAnio(anio: number | string): void {
-    const valor = Number(anio);
-    if (!Number.isFinite(valor) || valor === this.anioGrafico) return;
+    const valor = anio === 'todos' ? 'todos' : Number(anio);
+    if (valor !== 'todos' && !Number.isFinite(valor)) return;
+    if (valor === this.anioGrafico) return;
     this.anioGrafico = valor;
+    this.periodoSeleccionado = 'todos';
+    this.expandidoId = null;
     this.sincronizarGrafico();
   }
 
@@ -885,7 +953,7 @@ export class TicketsComponent implements OnInit, OnDestroy {
     const sugerenciasMes = Array(12).fill(0);
     for (const ticket of this.ticketsFiltrados) {
       const fecha = new Date(ticket.created_at);
-      if (Number.isNaN(fecha.getTime()) || fecha.getFullYear() !== this.anioGrafico) continue;
+      if (Number.isNaN(fecha.getTime())) continue;
       const serie = porEstado[ticket.estado];
       if (serie) serie[fecha.getMonth()] += 1;
       if (this.esFalla(ticket.tipo)) fallasMes[fecha.getMonth()] += 1;
@@ -912,7 +980,7 @@ export class TicketsComponent implements OnInit, OnDestroy {
     for (const item of this.escalaPrioridad) conteo[item.valor] = 0;
     for (const ticket of this.ticketsFiltrados) {
       const fecha = new Date(ticket.created_at);
-      if (Number.isNaN(fecha.getTime()) || fecha.getFullYear() !== this.anioGrafico) continue;
+      if (Number.isNaN(fecha.getTime())) continue;
       const clave = this.prioridadClave(ticket.prioridad);
       if (conteo[clave] == null) conteo[clave] = 0;
       conteo[clave] += 1;

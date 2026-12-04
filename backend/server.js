@@ -34830,7 +34830,7 @@ app.get('/api/proteccion-civil/empresas', requireAdminOrPC, async (req, res) => 
         try {
             const [ciclos] = await poolProteccionCivil.query(`
                 SELECT empresa_id, pasos_completados, activo, ciclo_cerrado_at,
-                       responsable_pipc_usuario_id, fechas_workflow, mostrar_en_activos
+                       responsable_pipc_usuario_id, fechas_workflow, notas_workflow, mostrar_en_activos
                 FROM pc_centro_operaciones
                 ORDER BY activo DESC, operacion_id DESC
             `);

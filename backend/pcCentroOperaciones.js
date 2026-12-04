@@ -69,6 +69,21 @@ function claveFechaObsPipc(padreId) {
     return `ops_obs_${padreId}`;
 }
 
+/** Clave de origen Cliente/Biznaga por PIPC (en notas_workflow). */
+function claveOrigenObsPipc(padreId) {
+    return `origen_obs_${padreId}`;
+}
+
+function esClaveOrigenObs(clave) {
+    return /^origen_obs_\d+$/.test(String(clave || '').trim());
+}
+
+function normalizarOrigenObs(valor) {
+    const origen = String(valor || '').trim().toLowerCase();
+    if (origen === 'cliente' || origen === 'biznaga') return origen;
+    return null;
+}
+
 function claveResolutivoTipoPipc(padreId, tipo) {
     return `ops_resolutivo_${tipo}_${padreId}`;
 }
@@ -153,6 +168,19 @@ function listarPipcAsignadosActivos(allDocs = []) {
 function tieneArchivoWorkflow(archivosWorkflow, clave) {
     const a = archivosWorkflow?.[clave];
     return !!(a?.archivo_url || a?.nombre_archivo);
+}
+
+function pipcTieneObservacionCargada(archivosWorkflow, pipc) {
+    return tieneArchivoWorkflow(archivosWorkflow, pipc?.clave_obs_1)
+        || tieneArchivoWorkflow(archivosWorkflow, pipc?.clave_obs_2);
+}
+
+/** True si el PIPC está marcado Biznaga y ya tiene al menos un oficio de observaciones. */
+function esObservacionBiznagaContable(pipc, notasWorkflow, archivosWorkflow) {
+    const notas = notasWorkflow && typeof notasWorkflow === 'object' ? notasWorkflow : {};
+    const origen = normalizarOrigenObs(notas[claveOrigenObsPipc(pipc.documento_id)]);
+    if (origen !== 'biznaga') return false;
+    return pipcTieneObservacionCargada(archivosWorkflow, pipc);
 }
 
 function parsePasosCompletados(raw) {
@@ -1170,7 +1198,8 @@ function registerPcCentroOperacionesRoutes(app, deps) {
             const clave = String(req.body?.clave || '').trim();
             const valor = String(req.body?.valor ?? '');
             const clavesPermitidas = new Set([CLAVE_RECORRIDO_DOC]);
-            if (!clavesPermitidas.has(clave)) {
+            const esOrigenObs = esClaveOrigenObs(clave);
+            if (!clavesPermitidas.has(clave) && !esOrigenObs) {
                 return res.status(400).json({ success: false, message: 'Clave de nota no válida' });
             }
 
@@ -1178,11 +1207,22 @@ function registerPcCentroOperacionesRoutes(app, deps) {
             if (!ciclo) ciclo = await crearCicloActivo(pool, empresaId);
 
             const notasWf = parseNotasWorkflow(ciclo.notas_workflow);
-            const valorNorm = valor.trim();
-            if (valorNorm) {
-                notasWf[clave] = valorNorm;
+            if (esOrigenObs) {
+                const origenNorm = normalizarOrigenObs(valor);
+                if (!origenNorm) {
+                    return res.status(400).json({
+                        success: false,
+                        message: 'Origen de observaciones no válido (cliente o biznaga)'
+                    });
+                }
+                notasWf[clave] = origenNorm;
             } else {
-                delete notasWf[clave];
+                const valorNorm = valor.trim();
+                if (valorNorm) {
+                    notasWf[clave] = valorNorm;
+                } else {
+                    delete notasWf[clave];
+                }
             }
 
             await pool.query(
@@ -1800,6 +1840,7 @@ function construirDetallePasosPipc({
 function construirFichasPipcActivos({ empresaBase, allDocsEmpresa, ciclo }) {
     const pasosCiclo = parsePasosCompletados(ciclo?.pasos_completados);
     const fechasWf = parseFechasWorkflow(ciclo?.fechas_workflow);
+    const notasWf = parseNotasWorkflow(ciclo?.notas_workflow);
     const archivosWf = indexArchivosWorkflowDesdeDocs(allDocsEmpresa);
     const pipcs = listarPipcAsignadosActivos(allDocsEmpresa);
 
@@ -1815,7 +1856,8 @@ function construirFichasPipcActivos({ empresaBase, allDocsEmpresa, ciclo }) {
             pasos_detalle: [],
             paso_actual: (Number(conteo.documentos_totales) || 0) > 0 ? 'Subir Documentación' : 'Sin PIPC',
             paso_actual_id: 'documentacion',
-            progreso_pct: 0
+            progreso_pct: 0,
+            observaciones_biznaga: 0
         }];
     }
 
@@ -1833,7 +1875,8 @@ function construirFichasPipcActivos({ empresaBase, allDocsEmpresa, ciclo }) {
             pipc_documento_id: pipc.documento_id,
             pipc_nombre: pipc.nombre_documento,
             ficha_key: `e-${empresaBase.empresa_id}-p-${pipc.documento_id}`,
-            pasos_completados: pasosCiclo
+            pasos_completados: pasosCiclo,
+            observaciones_biznaga: esObservacionBiznagaContable(pipc, notasWf, archivosWf) ? 1 : 0
         };
     });
 }
@@ -1843,6 +1886,7 @@ module.exports = {
     PC_WORKFLOW_CLAVES,
     RESOLUTIVO_TIPOS,
     listarPipcAsignadosActivos,
+    claveOrigenObsPipc,
     claveResolutivoTipoPipc,
     parseFechasWorkflow,
     parseNotasWorkflow,
