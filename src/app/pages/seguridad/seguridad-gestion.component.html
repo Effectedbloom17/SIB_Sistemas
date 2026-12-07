@@ -416,7 +416,7 @@
                         type="button"
                         class="btn ges-btn ges-btn--aside"
                         (click)="abrirNormativaFoco()">
-                  Gestionar requisitos <i class="fas fa-arrow-right"></i>
+                  Gestión de Normativa <i class="fas fa-arrow-right"></i>
                 </button>
               </aside>
             </div>
@@ -481,7 +481,7 @@
                   type="button"
                   class="btn ges-btn ges-dash__cta"
                   (click)="abrirNormativaFoco()">
-            Gestionar requisitos <i class="fas fa-arrow-right"></i>
+            Gestión de Normativa <i class="fas fa-arrow-right"></i>
           </button>
         </div>
 
@@ -598,13 +598,12 @@
             </span>
           </button>
 
-          <button type="button"
-                  class="ges-nom-card"
-                  *ngFor="let item of asignacionesFiltradasEmpresa; let i = index; trackBy: trackByAsignacionId"
-                  [class.is-active]="panelModo === 'normativa' && normativaFoco?.id === item.id"
-                  [style.animation-delay.ms]="(i < 12 ? i : 12) * 45"
-                  [title]="item.codigo"
-                  (click)="seleccionarNormativaFoco(item)">
+          <article class="ges-nom-card"
+                   *ngFor="let item of asignacionesFiltradasEmpresa; let i = index; trackBy: trackByAsignacionId"
+                   [class.is-active]="panelModo === 'normativa' && normativaFoco?.id === item.id"
+                   [style.animation-delay.ms]="(i < 12 ? i : 12) * 45"
+                   [title]="item.codigo"
+                   (click)="seleccionarNormativaFoco(item)">
             <span class="ges-nom-card__media"
                   [class.has-photo]="!!item.imagen_portada"
                   [attr.data-cat]="item.categoria_id">
@@ -613,6 +612,13 @@
               <span class="ges-nom-card__pts">
                 <i class="fas fa-list-ol" aria-hidden="true"></i> {{ item.puntos_asignados || 0 }}
               </span>
+              <button type="button"
+                      class="ges-nom-card__go"
+                      title="Ir a Gestión de Normativa"
+                      aria-label="Ir a Gestión de Normativa"
+                      (click)="abrirNormativa(item); $event.stopPropagation()">
+                <i class="fas fa-arrow-right" aria-hidden="true"></i>
+              </button>
             </span>
             <span class="ges-nom-card__body">
               <strong>{{ item.codigo }}</strong>
@@ -625,7 +631,7 @@
             <span class="ges-nom-card__bar" aria-hidden="true">
               <span [style.width.%]="item.avance" [attr.data-tone]="colorAvance(item.avance)"></span>
             </span>
-          </button>
+          </article>
         </div>
         <p class="ges-empty ges-empty--inline" *ngIf="!asignacionesFiltradasEmpresa.length">
           Ninguna normativa coincide con el filtro.
@@ -738,7 +744,16 @@
                   <span class="ges-req-card__item" *ngIf="punto.numero_item != null">Item {{ punto.numero_item }}</span>
                   <strong class="ges-req-card__punto">{{ punto.punto_norma || '—' }}</strong>
                 </div>
-                <span class="ges-status ges-status--lg" [attr.data-estado]="punto.estado">{{ etiquetaEstado(punto.estado) }}</span>
+                <div class="ges-req-card__estado">
+                  <span class="ges-status ges-status--lg" [attr.data-estado]="punto.estado">{{ etiquetaEstado(punto.estado) }}</span>
+                  <span class="ges-dep-progress"
+                        *ngIf="punto.es_dependiente && totalDependencias(punto)"
+                        [attr.data-tone]="dependenciasCompletas(punto) ? 'ok' : 'pend'"
+                        [title]="'Dependencias con evidencia: ' + dependenciasCompletadas(punto) + ' de ' + totalDependencias(punto)">
+                    <i class="fas fa-project-diagram" aria-hidden="true"></i>
+                    {{ dependenciasCompletadas(punto) }}/{{ totalDependencias(punto) }}
+                  </span>
+                </div>
               </header>
 
               <p class="ges-req-card__desc">{{ punto.descripcion || 'Sin descripción' }}</p>
@@ -795,7 +810,16 @@
             <strong class="ges-punto-banner__punto">{{ punto.punto_norma || '—' }}</strong>
             <span class="ges-punto-banner__nom">{{ det.asignacion.codigo }}</span>
           </div>
-          <span class="ges-status ges-status--lg" [attr.data-estado]="punto.estado">{{ etiquetaEstado(punto.estado) }}</span>
+          <div class="ges-punto-banner__estado">
+            <span class="ges-status ges-status--lg" [attr.data-estado]="punto.estado">{{ etiquetaEstado(punto.estado) }}</span>
+            <span class="ges-dep-progress"
+                  *ngIf="punto.es_dependiente && totalDependencias(punto)"
+                  [attr.data-tone]="dependenciasCompletas(punto) ? 'ok' : 'pend'"
+                  [title]="'Dependencias con evidencia: ' + dependenciasCompletadas(punto) + ' de ' + totalDependencias(punto)">
+              <i class="fas fa-project-diagram" aria-hidden="true"></i>
+              {{ dependenciasCompletadas(punto) }}/{{ totalDependencias(punto) }}
+            </span>
+          </div>
         </header>
 
         <section class="ges-punto-block ges-punto-block--compact ges-enter" [style.animation-delay]="'30ms'">
@@ -845,7 +869,13 @@
           <div class="ges-gestion-stack">
             <div class="ges-gestion-stack__fechas ges-fechas-row ges-fechas-row--3">
               <article class="ges-fact ges-fact--dates ges-fechas-row__inicio">
-                <span>Fecha de inicio (mes y año)</span>
+                <span class="ges-fact__label-row">
+                  Fecha de inicio (mes y año)
+                  <i class="fas fa-exclamation-circle ges-fecha-warn"
+                     *ngIf="!punto.fecha_inicio"
+                     title="Falta registrar la fecha de inicio"
+                     aria-label="Falta registrar la fecha de inicio"></i>
+                </span>
                 <div class="ges-date-pick">
                   <select [ngModel]="mesInicioDe(punto)"
                           (ngModelChange)="alCambiarInicioMes(punto, $event)"
@@ -948,9 +978,9 @@
                          *ngFor="let doc of docsVisiblesPunto(punto)">
                   <header class="ges-evid-card__head">
                     <span class="ges-evid-card__badge">{{ etiquetaTipoArchivo(doc.nombre_original) }}</span>
-                    <span class="ges-evid-card__origen" *ngIf="doc.ligado" [title]="doc.origen_etiqueta || ''">
+                    <span class="ges-evid-card__origen" *ngIf="doc.ligado" [title]="etiquetaOrigenDocumento(doc)">
                       <i class="fas fa-link" aria-hidden="true"></i>
-                      {{ doc.origen_etiqueta || 'Punto ligado' }}
+                      {{ etiquetaOrigenDocumento(doc) }}
                     </span>
                     <div class="ges-evid-card__actions">
                       <button type="button" (click)="abrirVisorEvidencia(doc, $event)" title="Ver"><i class="fas fa-eye"></i></button>
@@ -1011,6 +1041,261 @@
                 {{ punto.documentos_ligados.length }} archivo(s) llegan desde otros puntos ligados. Quítalos o edítalos en su punto de origen.
               </p>
             </article>
+
+            <div class="ges-rel-grid ges-enter"
+                 [class.is-expanded]="ligueAbierto || (punto.es_dependiente && depMenuAbierto)"
+                 [style.animation-delay]="'90ms'">
+              <article class="ges-rel-card ges-rel-card--ligue" [class.is-open]="ligueAbierto">
+                <header class="ges-rel-card__head">
+                  <div class="ges-rel-card__title">
+                    <span class="ges-rel-card__icon" aria-hidden="true"><i class="fas fa-link"></i></span>
+                    <div>
+                      <h3>Ligar formatos</h3>
+                      <p>Comparte evidencias con otros puntos</p>
+                    </div>
+                  </div>
+                  <button type="button"
+                          class="ges-rel-card__action"
+                          [class.is-open]="ligueAbierto"
+                          (click)="togglePanelLigue()">
+                    <em *ngIf="punto.ligues_destino?.length">{{ punto.ligues_destino.length }}</em>
+                    <span>{{ ligueAbierto ? 'Ocultar' : 'Mostrar' }}</span>
+                    <i class="fas" [class.fa-chevron-up]="ligueAbierto" [class.fa-chevron-down]="!ligueAbierto" aria-hidden="true"></i>
+                  </button>
+                </header>
+
+                <div class="ges-rel-card__body">
+                  <div class="ges-ligue-board" *ngIf="ligueAbierto">
+                    <p class="ges-ligue__hint">
+                      Marca los puntos donde deben verse las evidencias de <strong>este</strong> punto.
+                      Se guarda al instante. Los puntos con candado vienen de una regla de dependencia.
+                    </p>
+                    <label class="ges-ligue__search">
+                      <i class="fas fa-search" aria-hidden="true"></i>
+                      <input type="search"
+                             [(ngModel)]="ligueBusqueda"
+                             placeholder="Buscar punto…"
+                             aria-label="Buscar puntos para ligar">
+                    </label>
+
+                    <div class="ges-ligue__loading" *ngIf="cargandoLigues">
+                      <i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Cargando…
+                    </div>
+                    <div class="ges-ligue__empty" *ngIf="!cargandoLigues && !ligueCandidatosFiltrados.length">
+                      No hay otros puntos asignados en esta empresa.
+                    </div>
+
+                    <div class="ges-ligue-board__body" *ngIf="!cargandoLigues">
+                      <section class="ges-ligue-norma" *ngFor="let norma of ligueCandidatosFiltrados">
+                        <header class="ges-ligue-norma__head">
+                          <strong>{{ codigoCorto(norma.codigo) || norma.codigo || 'NOM' }}</strong>
+                          <span *ngIf="norma.misma_normativa">Esta</span>
+                        </header>
+                        <div class="ges-ligue-cap"
+                             *ngFor="let cap of capitulosLigue(norma)"
+                             [class.is-collapsed]="!capituloLigueAbierto(norma, cap.clave) && !ligueBusqueda.trim()">
+                          <div class="ges-ligue-cap__head">
+                            <button type="button"
+                                    class="ges-ligue-cap__toggle"
+                                    (click)="toggleCapituloLigue(norma, cap.clave, $event)"
+                                    [attr.aria-expanded]="capituloLigueAbierto(norma, cap.clave)">
+                              <i class="fas"
+                                 [class.fa-chevron-down]="capituloLigueAbierto(norma, cap.clave)"
+                                 [class.fa-chevron-right]="!capituloLigueAbierto(norma, cap.clave)"
+                                 aria-hidden="true"></i>
+                              <span>Cap. {{ cap.clave }}</span>
+                              <small>{{ conteoLigueCapitulo(cap) }}</small>
+                            </button>
+                            <button type="button"
+                                    class="ges-ligue-cap__ligar"
+                                    [class.is-done]="capituloLigueCompleto(cap)"
+                                    [disabled]="capituloLigueCompleto(cap) || guardandoLigues"
+                                    title="Ligar todo el capítulo"
+                                    (click)="ligarCapituloCompleto(norma, cap, $event)">
+                              <i class="fas" [class.fa-link]="!capituloLigueCompleto(cap)" [class.fa-check]="capituloLigueCompleto(cap)" aria-hidden="true"></i>
+                              {{ capituloLigueCompleto(cap) ? 'Ligado' : 'Ligar cap.' }}
+                            </button>
+                          </div>
+                          <div class="ges-ligue-pills" *ngIf="capituloLigueAbierto(norma, cap.clave) || !!ligueBusqueda.trim()">
+                            <button type="button"
+                                    class="ges-ligue-pill"
+                                    *ngFor="let cand of cap.puntos; trackBy: trackByLiguePuntoId"
+                                    [class.is-on]="estaLigueSeleccionado(cand.id)"
+                                    [class.is-locked]="ligueBloqueado(cand.id)"
+                                    [attr.aria-pressed]="estaLigueSeleccionado(cand.id)"
+                                    [title]="ligueBloqueado(cand.id)
+                                      ? ('Regla de dependencia · ' + cand.punto_norma)
+                                      : ((cand.formato_nombre ? cand.formato_nombre + ' · ' : '') + (cand.descripcion || cand.punto_norma))"
+                                    (click)="toggleLigueDestino(cand.id)">
+                              <i class="fas fa-lock ges-ligue-pill__lock" *ngIf="ligueBloqueado(cand.id)" aria-hidden="true"></i>
+                              {{ cand.punto_norma }}
+                            </button>
+                          </div>
+                        </div>
+                      </section>
+                    </div>
+                    <p class="ges-ligue__saving" *ngIf="guardandoLigues">
+                      <i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Guardando ligues…
+                    </p>
+                  </div>
+
+                  <div class="ges-rel-empty" *ngIf="!ligueAbierto">
+                    <div class="ges-rel-empty__icon" aria-hidden="true"><i class="fas fa-share-alt"></i></div>
+                    <strong *ngIf="punto.ligues_destino?.length; else sinLigues">
+                      {{ punto.ligues_destino.length }} ligue(s) activo(s)
+                    </strong>
+                    <ng-template #sinLigues>
+                      <strong>Sin ligues activos</strong>
+                    </ng-template>
+                    <span>Abre el panel para compartir evidencias con otros puntos de la empresa.</span>
+                    <button type="button" class="ges-rel-empty__cta" (click)="abrirPanelLigue()">
+                      Abrir ligues
+                      <i class="fas fa-arrow-right" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                </div>
+              </article>
+
+              <article class="ges-rel-card ges-rel-card--dep" [class.is-active]="punto.es_dependiente">
+                <header class="ges-rel-card__head">
+                  <div class="ges-rel-card__title">
+                    <span class="ges-rel-card__icon" aria-hidden="true"><i class="fas fa-project-diagram"></i></span>
+                    <div>
+                      <h3>Punto dependiente</h3>
+                      <p>Regla de cumplimiento entre requisitos</p>
+                    </div>
+                  </div>
+                  <span class="ges-rel-card__badge" [class.is-on]="punto.es_dependiente">
+                    {{ punto.es_dependiente ? 'Activo' : 'Opcional' }}
+                  </span>
+                </header>
+
+                <div class="ges-rel-card__body">
+                <div class="ges-dep-core">
+                  <p class="ges-dep__hint">
+                    ¿Este requisito depende de otros puntos (p. ej. 5.4, 6.7) para marcarse como cumplido?
+                  </p>
+                  <div class="ges-dep__toggle" role="group" aria-label="Punto dependiente">
+                    <button type="button"
+                            class="ges-dep__opt"
+                            [class.is-on]="!punto.es_dependiente"
+                            [disabled]="guardandoPunto"
+                            (click)="guardarEsDependiente(false)">
+                      No
+                    </button>
+                    <button type="button"
+                            class="ges-dep__opt"
+                            [class.is-on]="punto.es_dependiente"
+                            [disabled]="guardandoPunto"
+                            (click)="guardarEsDependiente(true)">
+                      Sí
+                    </button>
+                  </div>
+                </div>
+
+                <div class="ges-dep__alert" *ngIf="punto.es_dependiente && depAlertaVisible" role="status">
+                  <i class="fas fa-info-circle" aria-hidden="true"></i>
+                  <div>
+                    <strong>Seleccione los puntos dependientes</strong>
+                    <span>Use el menú de abajo para marcar de cuáles requisitos depende este punto.</span>
+                  </div>
+                  <button type="button" class="ges-dep__alert-close" (click)="cerrarAlertaDep()" aria-label="Cerrar aviso">
+                    <i class="fas fa-times" aria-hidden="true"></i>
+                  </button>
+                </div>
+
+                <div class="ges-dep-menu" *ngIf="punto.es_dependiente && depMenuAbierto">
+                  <header class="ges-dep-menu__head">
+                    <strong>Seleccionar dependencias</strong>
+                    <em *ngIf="depSeleccion.size">{{ depSeleccion.size }}</em>
+                  </header>
+                  <p class="ges-dep-menu__hint">
+                    Marque de qué puntos depende este requisito (regla de la normativa).
+                    En esos puntos, «Ligar formatos» marcará automáticamente este punto.
+                  </p>
+                  <label class="ges-ligue__search">
+                    <i class="fas fa-search" aria-hidden="true"></i>
+                    <input type="search"
+                           [(ngModel)]="depBusqueda"
+                           placeholder="Buscar punto…"
+                           aria-label="Buscar puntos dependientes">
+                  </label>
+
+                  <div class="ges-ligue__loading" *ngIf="cargandoDeps">
+                    <i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Cargando…
+                  </div>
+                  <div class="ges-ligue__empty" *ngIf="!cargandoDeps && !depCandidatosFiltrados.length">
+                    No hay otros puntos asignados en esta empresa.
+                  </div>
+
+                  <div class="ges-ligue-board__body ges-dep-menu__body" *ngIf="!cargandoDeps">
+                    <section class="ges-ligue-norma" *ngFor="let norma of depCandidatosFiltrados">
+                      <header class="ges-ligue-norma__head">
+                        <strong>{{ codigoCorto(norma.codigo) || norma.codigo || 'NOM' }}</strong>
+                        <span *ngIf="norma.misma_normativa">Esta</span>
+                      </header>
+                      <div class="ges-ligue-cap"
+                           *ngFor="let cap of capitulosLigue(norma)"
+                           [class.is-collapsed]="!capituloDepAbierto(norma, cap.clave) && !depBusqueda.trim()">
+                        <div class="ges-ligue-cap__head">
+                          <button type="button"
+                                  class="ges-ligue-cap__toggle"
+                                  (click)="toggleCapituloDep(norma, cap.clave, $event)"
+                                  [attr.aria-expanded]="capituloDepAbierto(norma, cap.clave)">
+                            <i class="fas"
+                               [class.fa-chevron-down]="capituloDepAbierto(norma, cap.clave)"
+                               [class.fa-chevron-right]="!capituloDepAbierto(norma, cap.clave)"
+                               aria-hidden="true"></i>
+                            <span>Cap. {{ cap.clave }}</span>
+                            <small>{{ conteoDepCapitulo(cap) }}</small>
+                          </button>
+                          <button type="button"
+                                  class="ges-ligue-cap__ligar"
+                                  [class.is-done]="capituloDepCompleto(cap)"
+                                  [disabled]="capituloDepCompleto(cap) || guardandoDeps"
+                                  title="Marcar todo el capítulo"
+                                  (click)="marcarCapituloDep(norma, cap, $event)">
+                            <i class="fas" [class.fa-check-double]="!capituloDepCompleto(cap)" [class.fa-check]="capituloDepCompleto(cap)" aria-hidden="true"></i>
+                            {{ capituloDepCompleto(cap) ? 'Listo' : 'Todo cap.' }}
+                          </button>
+                        </div>
+                        <div class="ges-ligue-pills" *ngIf="capituloDepAbierto(norma, cap.clave) || !!depBusqueda.trim()">
+                          <button type="button"
+                                  class="ges-ligue-pill"
+                                  *ngFor="let cand of cap.puntos; trackBy: trackByLiguePuntoId"
+                                  [class.is-on]="estaDepSeleccionado(cand.id)"
+                                  [class.is-locked]="estaDepSeleccionado(cand.id)"
+                                  [attr.aria-pressed]="estaDepSeleccionado(cand.id)"
+                                  [title]="(cand.formato_nombre ? cand.formato_nombre + ' · ' : '') + (cand.descripcion || cand.punto_norma)"
+                                  (click)="toggleDepDestino(cand.id)">
+                            <i class="fas fa-lock ges-ligue-pill__lock" *ngIf="estaDepSeleccionado(cand.id)" aria-hidden="true"></i>
+                            {{ cand.punto_norma }}
+                          </button>
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                  <p class="ges-ligue__saving" *ngIf="guardandoDeps">
+                    <i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Guardando dependencias…
+                  </p>
+                </div>
+
+                <p class="ges-dep__liga" *ngIf="punto.es_dependiente && punto.dependencias_destino?.length">
+                  <i class="fas fa-lock" aria-hidden="true"></i>
+                  Depende de
+                  <strong *ngFor="let lig of punto.dependencias_destino; let last = last">
+                    {{ lig.punto_norma }}<ng-container *ngIf="!last">, </ng-container>
+                  </strong>
+                  <em class="ges-dep__liga-count">
+                    {{ dependenciasCompletadas(punto) }}/{{ totalDependencias(punto) }} con evidencia
+                  </em>
+                </p>
+                <p class="ges-dep__ok" *ngIf="punto.es_dependiente && punto.dependencias_destino?.length && dependenciasCompletas(punto)">
+                  <i class="fas fa-check-circle" aria-hidden="true"></i> Dependencias con evidencia
+                </p>
+                </div>
+              </article>
+            </div>
           </section>
 
           <aside class="ges-punto-col ges-punto-col--side">
@@ -1019,67 +1304,6 @@
               <div class="ges-mini-stats">
                 <div><span>{{ docsVisiblesPunto(punto).length }}</span><em>Archivos</em></div>
                 <div><span>{{ fechaCorta(punto.ultima_evidencia) }}</span><em>Última carga</em></div>
-              </div>
-            </article>
-
-            <article class="ges-mini ges-mini--ligue ges-enter" [style.animation-delay]="'130ms'">
-              <button type="button"
-                      class="ges-ligue-btn"
-                      [class.is-open]="ligueAbierto"
-                      (click)="togglePanelLigue()">
-                <i class="fas fa-link" aria-hidden="true"></i>
-                <span>Ligar formatos</span>
-                <em *ngIf="punto.ligues_destino?.length">{{ punto.ligues_destino.length }}</em>
-              </button>
-
-              <div class="ges-ligue-board" *ngIf="ligueAbierto">
-                <p class="ges-ligue__hint">
-                  Marca los puntos donde deben verse las evidencias de <strong>este</strong> punto.
-                  Se guarda al instante.
-                </p>
-                <label class="ges-ligue__search">
-                  <i class="fas fa-search" aria-hidden="true"></i>
-                  <input type="search"
-                         [(ngModel)]="ligueBusqueda"
-                         placeholder="Buscar punto…"
-                         aria-label="Buscar puntos para ligar">
-                </label>
-
-                <div class="ges-ligue__loading" *ngIf="cargandoLigues">
-                  <i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Cargando…
-                </div>
-                <div class="ges-ligue__empty" *ngIf="!cargandoLigues && !ligueCandidatosFiltrados.length">
-                  No hay otros puntos asignados en esta empresa.
-                </div>
-
-                <div class="ges-ligue-board__body" *ngIf="!cargandoLigues">
-                  <section class="ges-ligue-norma" *ngFor="let norma of ligueCandidatosFiltrados">
-                    <header class="ges-ligue-norma__head">
-                      <strong>{{ codigoCorto(norma.codigo) || norma.codigo || 'NOM' }}</strong>
-                      <span *ngIf="norma.misma_normativa">Esta</span>
-                    </header>
-                    <div class="ges-ligue-cap" *ngFor="let cap of capitulosLigue(norma)">
-                      <div class="ges-ligue-cap__head">
-                        <span>Cap. {{ cap.clave }}</span>
-                        <small>{{ conteoLigueCapitulo(cap) }}</small>
-                      </div>
-                      <div class="ges-ligue-pills">
-                        <button type="button"
-                                class="ges-ligue-pill"
-                                *ngFor="let cand of cap.puntos; trackBy: trackByLiguePuntoId"
-                                [class.is-on]="estaLigueSeleccionado(cand.id)"
-                                [attr.aria-pressed]="estaLigueSeleccionado(cand.id)"
-                                [title]="(cand.formato_nombre ? cand.formato_nombre + ' · ' : '') + (cand.descripcion || cand.punto_norma)"
-                                (click)="toggleLigueDestino(cand.id)">
-                          {{ cand.punto_norma }}
-                        </button>
-                      </div>
-                    </div>
-                  </section>
-                </div>
-                <p class="ges-ligue__saving" *ngIf="guardandoLigues">
-                  <i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Guardando ligues…
-                </p>
               </div>
             </article>
 
@@ -1093,6 +1317,7 @@
                 <li *ngIf="!det.asignacion.responsables.length">Sin responsable asignado.</li>
               </ul>
             </article>
+
             <article class="ges-mini ges-mini--obs ges-enter" [style.animation-delay]="'160ms'">
               <h4>Observaciones</h4>
               <textarea rows="4"

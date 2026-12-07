@@ -342,6 +342,12 @@ async function crearTablas(pool) {
     await addColumnIfNotExists(pool, 'seg_asignacion_punto', 'fecha_inicio', 'DATE NULL');
     await addColumnIfNotExists(pool, 'seg_asignacion_punto', 'indicador_avance', 'TINYINT UNSIGNED NULL');
     await addColumnIfNotExists(pool, 'seg_asignacion_punto', 'observaciones', 'TEXT NULL');
+    await addColumnIfNotExists(
+        pool,
+        'seg_asignacion_punto',
+        'es_dependiente',
+        'TINYINT(1) NOT NULL DEFAULT 0'
+    );
     await addColumnIfNotExists(pool, 'seg_asignacion', 'anio_ciclo', 'SMALLINT UNSIGNED NULL');
     await addColumnIfNotExists(
         pool,
@@ -421,6 +427,28 @@ async function crearTablas(pool) {
           CONSTRAINT fk_ligue_origen FOREIGN KEY (origen_requisito_id)
             REFERENCES seg_normativa_requisito (id) ON DELETE CASCADE,
           CONSTRAINT fk_ligue_destino FOREIGN KEY (destino_requisito_id)
+            REFERENCES seg_normativa_requisito (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    /**
+     * Dependencias de cumplimiento: el origen no marca «cumple» hasta que
+     * los destinos tengan evidencia. Independiente de «Ligar formatos».
+     */
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS seg_punto_dependencia (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+          origen_requisito_id BIGINT UNSIGNED NOT NULL,
+          destino_requisito_id BIGINT UNSIGNED NOT NULL,
+          creado_por VARCHAR(120) NULL,
+          creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (id),
+          UNIQUE KEY uk_dep_origen_destino (origen_requisito_id, destino_requisito_id),
+          KEY idx_dep_destino (destino_requisito_id),
+          KEY idx_dep_origen (origen_requisito_id),
+          CONSTRAINT fk_dep_origen FOREIGN KEY (origen_requisito_id)
+            REFERENCES seg_normativa_requisito (id) ON DELETE CASCADE,
+          CONSTRAINT fk_dep_destino FOREIGN KEY (destino_requisito_id)
             REFERENCES seg_normativa_requisito (id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
@@ -505,6 +533,20 @@ function estadoPunto(documentos) {
     const n = Array.isArray(documentos) ? documentos.length : 0;
     if (n >= 1) return 'cumple';
     return 'no_cumple';
+}
+
+/**
+ * Si el punto es dependiente y tiene ligues, solo cumple cuando cada destino
+ * ligado ya tiene al menos una evidencia propia en la empresa.
+ */
+function estadoPuntoConDependencias(docsPropiosYLigados, esDependiente, destinosConEvidencia) {
+    const base = estadoPunto(docsPropiosYLigados);
+    if (!esDependiente) return base;
+    const deps = Array.isArray(destinosConEvidencia) ? destinosConEvidencia : [];
+    if (!deps.length) return 'no_cumple';
+    const todasListas = deps.every((ok) => !!ok);
+    if (!todasListas) return 'no_cumple';
+    return base;
 }
 
 /** Responsable del punto de norma: Cliente | Empresa (vacío → Empresa). */
@@ -2287,11 +2329,11 @@ function mapDocumento(row) {
 }
 
 function etiquetaOrigenLigue(row) {
-    const codigo = String(row.origen_codigo || '').trim();
     const punto = formatearPuntoNorma(row.origen_punto) || String(row.origen_requisito_id || '');
     const formato = String(row.origen_formato || '').trim();
-    if (formato) return `${codigo ? codigo + ' · ' : ''}${punto} · ${formato}`;
-    return `${codigo ? codigo + ' · ' : ''}${punto}`.trim() || 'Punto ligado';
+    if (!punto) return formato || 'Punto ligado';
+    if (formato) return `Punto ${punto} · ${formato}`;
+    return `Punto ${punto}`;
 }
 
 /**
@@ -2304,7 +2346,9 @@ async function enriquecerPuntosConLigues(pool, empresaId, puntosBase, docsPropio
         return puntosBase.map((p) => ({
             ...p,
             ligues_destino: [],
-            documentos_ligados: []
+            documentos_ligados: [],
+            dependencias_destino: [],
+            dependencias_pendientes: []
         }));
     }
 
@@ -2333,7 +2377,9 @@ async function enriquecerPuntosConLigues(pool, empresaId, puntosBase, docsPropio
             return puntosBase.map((p) => ({
                 ...p,
                 ligues_destino: [],
-                documentos_ligados: []
+                documentos_ligados: [],
+                dependencias_destino: [],
+                dependencias_pendientes: []
             }));
         }
         throw err;
@@ -2430,6 +2476,56 @@ async function enriquecerPuntosConLigues(pool, empresaId, puntosBase, docsPropio
         }
     }
 
+    // Dependencias de cumplimiento (tabla aparte de ligues).
+    const depsPorOrigen = new Map();
+    try {
+        const [depRows] = await pool.query(
+            `SELECT d.origen_requisito_id, d.destino_requisito_id,
+                    rd.punto_norma AS destino_punto, nd.codigo AS destino_codigo,
+                    nd.titulo AS destino_titulo, nd.id AS destino_normativa_id
+             FROM seg_punto_dependencia d
+             JOIN seg_normativa_requisito rd ON rd.id = d.destino_requisito_id
+             JOIN seg_normativa nd ON nd.id = rd.normativa_id
+             WHERE d.origen_requisito_id IN (${placeholders})`,
+            requisitoIds
+        );
+        for (const row of depRows) {
+            const origenId = Number(row.origen_requisito_id);
+            const lista = depsPorOrigen.get(origenId) || [];
+            lista.push({
+                requisito_id: Number(row.destino_requisito_id),
+                punto_norma: formatearPuntoNorma(row.destino_punto) || String(row.destino_requisito_id),
+                normativa_id: Number(row.destino_normativa_id) || null,
+                normativa_codigo: row.destino_codigo || '',
+                normativa_titulo: row.destino_titulo || ''
+            });
+            depsPorOrigen.set(origenId, lista);
+        }
+    } catch (err) {
+        if (err?.code !== 'ER_NO_SUCH_TABLE') throw err;
+    }
+
+    const todosDestinosDep = new Set();
+    for (const lista of depsPorOrigen.values()) {
+        for (const d of lista) todosDestinosDep.add(Number(d.requisito_id));
+    }
+    const destinosConEvidencia = new Set();
+    if (todosDestinosDep.size && empresaId) {
+        const destList = [...todosDestinosDep];
+        const phDest = destList.map(() => '?').join(',');
+        const [evRows] = await pool.query(
+            `SELECT DISTINCT d.requisito_id
+             FROM seg_asignacion_documento d
+             JOIN seg_asignacion a ON a.id = d.asignacion_id
+             WHERE a.empresa_id = ?
+               AND a.estado = 'activa'
+               AND COALESCE(a.desactivada, 0) = 0
+               AND d.requisito_id IN (${phDest})`,
+            [empresaId, ...destList]
+        );
+        for (const row of evRows) destinosConEvidencia.add(Number(row.requisito_id));
+    }
+
     return puntosBase.map((punto) => {
         const rid = Number(punto.id);
         const documentos = Array.isArray(punto.documentos)
@@ -2438,7 +2534,16 @@ async function enriquecerPuntosConLigues(pool, empresaId, puntosBase, docsPropio
                 ? docsPropiosMap.filter((d) => Number(d.requisito_id) === rid)
                 : []);
         const documentos_ligados = docsLigadosPorDestino.get(rid) || [];
-        const estado = estadoPunto([...documentos, ...documentos_ligados]);
+        const ligues_destino = salientesPorOrigen.get(rid) || [];
+        const dependencias_destino = depsPorOrigen.get(rid) || [];
+        // Regla de catálogo: si hay dependencias guardadas, el punto es dependiente.
+        const esDependiente = !!Number(punto.es_dependiente) || dependencias_destino.length > 0;
+        const depsOk = dependencias_destino.map((d) => destinosConEvidencia.has(Number(d.requisito_id)));
+        const estado = estadoPuntoConDependencias(
+            [...documentos, ...documentos_ligados],
+            esDependiente,
+            depsOk
+        );
         const ultimaPropia = punto.ultima_evidencia || null;
         const ultimaLigada = documentos_ligados.reduce((acc, d) => {
             if (!d.creado_en) return acc;
@@ -2450,11 +2555,19 @@ async function enriquecerPuntosConLigues(pool, empresaId, puntosBase, docsPropio
             ultima = ultimaLigada;
         }
         const indicador = estado === 'cumple' ? 100 : (estado === 'parcial' ? 50 : 0);
+        const dependencias_pendientes = esDependiente
+            ? dependencias_destino
+                .filter((d) => !destinosConEvidencia.has(Number(d.requisito_id)))
+                .map((d) => d.punto_norma)
+            : [];
         return {
             ...punto,
+            es_dependiente: esDependiente,
             documentos,
             documentos_ligados,
-            ligues_destino: salientesPorOrigen.get(rid) || [],
+            ligues_destino,
+            dependencias_destino,
+            dependencias_pendientes,
             ultima_evidencia: ultima,
             fecha_terminacion: ultima,
             estado,
@@ -2494,7 +2607,36 @@ async function listarCandidatosLigue(pool, asignacionId, requisitoId, usuario = 
          WHERE origen_requisito_id = ?`,
         [reqId]
     );
-    const destinoIds = destinos.map((d) => Number(d.destino_requisito_id));
+    let destinoIds = destinos.map((d) => Number(d.destino_requisito_id));
+
+    /**
+     * Si este punto es dependencia de otros (p. ej. 5.4 es requerido por 5.3),
+     * esos puntos dependientes deben aparecer ya ligados y bloqueados.
+     */
+    let lockedIds = [];
+    try {
+        const [depOrigenes] = await pool.query(
+            `SELECT origen_requisito_id
+             FROM seg_punto_dependencia
+             WHERE destino_requisito_id = ?`,
+            [reqId]
+        );
+        lockedIds = depOrigenes.map((r) => Number(r.origen_requisito_id)).filter(Boolean);
+        const faltan = lockedIds.filter((id) => !destinoIds.includes(id));
+        if (faltan.length) {
+            const creadoPor = String(usuario?.username || usuario?.nombre || 'regla-dep').slice(0, 120);
+            const valores = faltan.map((destinoId) => [reqId, destinoId, creadoPor]);
+            await pool.query(
+                `INSERT IGNORE INTO seg_punto_ligue (origen_requisito_id, destino_requisito_id, creado_por)
+                 VALUES ?`,
+                [valores]
+            );
+            destinoIds = [...new Set([...destinoIds, ...faltan])];
+        }
+    } catch (err) {
+        if (err?.code !== 'ER_NO_SUCH_TABLE') throw err;
+    }
+    const lockedSet = new Set(lockedIds);
 
     const [normas] = await pool.query(
         `SELECT a.id AS asignacion_id, a.normativa_id, n.codigo, n.titulo
@@ -2524,7 +2666,8 @@ async function listarCandidatosLigue(pool, asignacionId, requisitoId, usuario = 
                 punto_norma: formatearPuntoNorma(p.punto_norma) || String(p.id),
                 descripcion: String(p.descripcion || '').slice(0, 180),
                 formato_nombre: p.formato_nombre || null,
-                seleccionado: destinoIds.includes(Number(p.id))
+                seleccionado: destinoIds.includes(Number(p.id)),
+                bloqueado: lockedSet.has(Number(p.id))
             }));
         if (!filtrados.length) continue;
         candidatos.push({
@@ -2540,11 +2683,133 @@ async function listarCandidatosLigue(pool, asignacionId, requisitoId, usuario = 
     return {
         origen_requisito_id: reqId,
         destino_requisito_ids: destinoIds,
+        destino_bloqueados: lockedIds,
         candidatos
     };
 }
 
 async function guardarLiguesPunto(pool, asignacionId, requisitoId, destinoIds, usuario = null) {
+    await asegurarTablas(pool);
+    const asigId = entero(asignacionId);
+    const origenId = entero(requisitoId);
+    if (!asigId || !origenId) throw httpError(400, 'Asignación o punto inválido.');
+    if (usuario) await assertAccesoAsignacion(pool, asigId, usuario);
+
+    const [asigs] = await pool.query(
+        `SELECT id, empresa_id
+         FROM seg_asignacion
+         WHERE id = ? AND estado = 'activa'
+         LIMIT 1`,
+        [asigId]
+    );
+    if (!asigs.length) throw httpError(404, 'La asignación no está disponible.');
+
+    const [puntoOk] = await pool.query(
+        `SELECT requisito_id FROM seg_asignacion_punto
+         WHERE asignacion_id = ? AND requisito_id = ?
+         LIMIT 1`,
+        [asigId, origenId]
+    );
+    if (!puntoOk.length) throw httpError(404, 'Ese punto no forma parte de la normativa asignada.');
+
+    const empresaId = asigs[0].empresa_id;
+    const rawIds = Array.isArray(destinoIds) ? destinoIds : [];
+    let limpios = [...new Set(
+        rawIds.map((id) => entero(id)).filter((id) => id && id !== origenId)
+    )];
+
+    // Ligues impuestos por reglas de dependencia: no se pueden quitar aquí.
+    try {
+        const [depOrigenes] = await pool.query(
+            `SELECT origen_requisito_id
+             FROM seg_punto_dependencia
+             WHERE destino_requisito_id = ?`,
+            [origenId]
+        );
+        const locked = depOrigenes.map((r) => Number(r.origen_requisito_id)).filter(Boolean);
+        limpios = [...new Set([...limpios, ...locked])];
+    } catch (err) {
+        if (err?.code !== 'ER_NO_SUCH_TABLE') throw err;
+    }
+
+    if (limpios.length) {
+        const ph = limpios.map(() => '?').join(',');
+        const [validos] = await pool.query(
+            `SELECT DISTINCT p.requisito_id
+             FROM seg_asignacion_punto p
+             JOIN seg_asignacion a ON a.id = p.asignacion_id
+             WHERE a.empresa_id = ?
+               AND a.estado = 'activa'
+               AND COALESCE(a.desactivada, 0) = 0
+               AND p.requisito_id IN (${ph})`,
+            [empresaId, ...limpios]
+        );
+        const okSet = new Set(validos.map((r) => Number(r.requisito_id)));
+        const invalidos = limpios.filter((id) => !okSet.has(id));
+        if (invalidos.length) {
+            throw httpError(400, 'Uno o más puntos destino no están asignados a esta empresa.');
+        }
+    }
+
+    const conn = await pool.getConnection();
+    try {
+        await conn.beginTransaction();
+        // Reemplazo atómico del set de destinos de este origen.
+        await conn.query(
+            'DELETE FROM seg_punto_ligue WHERE origen_requisito_id = ?',
+            [origenId]
+        );
+        const creadoPor = String(usuario?.username || usuario?.nombre || '').slice(0, 120) || null;
+        if (limpios.length) {
+            const valores = limpios.map((destinoId) => [origenId, destinoId, creadoPor]);
+            await conn.query(
+                `INSERT INTO seg_punto_ligue (origen_requisito_id, destino_requisito_id, creado_por)
+                 VALUES ?`,
+                [valores]
+            );
+        }
+        await conn.commit();
+    } catch (err) {
+        try { await conn.rollback(); } catch (_) { /* noop */ }
+        throw err;
+    } finally {
+        conn.release();
+    }
+
+    return listarCandidatosLigue(pool, asigId, origenId, usuario);
+}
+
+async function listarCandidatosDependencia(pool, asignacionId, requisitoId, usuario = null) {
+    await asegurarTablas(pool);
+    const asigId = entero(asignacionId);
+    const reqId = entero(requisitoId);
+    if (!asigId || !reqId) throw httpError(400, 'Asignación o punto inválido.');
+    if (usuario) await assertAccesoAsignacion(pool, asigId, usuario);
+
+    const base = await listarCandidatosLigue(pool, asigId, reqId, usuario);
+    const [deps] = await pool.query(
+        `SELECT destino_requisito_id
+         FROM seg_punto_dependencia
+         WHERE origen_requisito_id = ?`,
+        [reqId]
+    );
+    const destinoIds = deps.map((d) => Number(d.destino_requisito_id));
+    const idSet = new Set(destinoIds);
+
+    return {
+        origen_requisito_id: reqId,
+        destino_requisito_ids: destinoIds,
+        candidatos: (base.candidatos || []).map((norma) => ({
+            ...norma,
+            puntos: (norma.puntos || []).map((p) => ({
+                ...p,
+                seleccionado: idSet.has(Number(p.id))
+            }))
+        }))
+    };
+}
+
+async function guardarDependenciasPunto(pool, asignacionId, requisitoId, destinoIds, usuario = null) {
     await asegurarTablas(pool);
     const asigId = entero(asignacionId);
     const origenId = entero(requisitoId);
@@ -2593,23 +2858,61 @@ async function guardarLiguesPunto(pool, asignacionId, requisitoId, destinoIds, u
         }
     }
 
+    const [prevRows] = await pool.query(
+        `SELECT destino_requisito_id
+         FROM seg_punto_dependencia
+         WHERE origen_requisito_id = ?`,
+        [origenId]
+    );
+    const prevIds = prevRows.map((r) => Number(r.destino_requisito_id)).filter(Boolean);
+    const limpiosSet = new Set(limpios);
+    const removidos = prevIds.filter((id) => !limpiosSet.has(id));
+
     const conn = await pool.getConnection();
     try {
         await conn.beginTransaction();
-        // Reemplazo atómico del set de destinos de este origen.
         await conn.query(
-            'DELETE FROM seg_punto_ligue WHERE origen_requisito_id = ?',
+            'DELETE FROM seg_punto_dependencia WHERE origen_requisito_id = ?',
             [origenId]
         );
         const creadoPor = String(usuario?.username || usuario?.nombre || '').slice(0, 120) || null;
         if (limpios.length) {
             const valores = limpios.map((destinoId) => [origenId, destinoId, creadoPor]);
             await conn.query(
-                `INSERT INTO seg_punto_ligue (origen_requisito_id, destino_requisito_id, creado_por)
+                `INSERT INTO seg_punto_dependencia (origen_requisito_id, destino_requisito_id, creado_por)
                  VALUES ?`,
                 [valores]
             );
         }
+
+        // Regla de normativa: cada dependencia liga automáticamente hacia el punto dependiente
+        // (5.4 → 5.3). Así en Ligar formatos de 5.4 ya aparece 5.3 seleccionado.
+        if (removidos.length) {
+            const phRem = removidos.map(() => '?').join(',');
+            await conn.query(
+                `DELETE FROM seg_punto_ligue
+                 WHERE destino_requisito_id = ?
+                   AND origen_requisito_id IN (${phRem})`,
+                [origenId, ...removidos]
+            );
+        }
+        if (limpios.length) {
+            const valoresLigue = limpios.map((depId) => [depId, origenId, creadoPor]);
+            await conn.query(
+                `INSERT IGNORE INTO seg_punto_ligue (origen_requisito_id, destino_requisito_id, creado_por)
+                 VALUES ?`,
+                [valoresLigue]
+            );
+        }
+
+        // Flag en todas las asignaciones de este requisito (regla de catálogo).
+        await conn.query(
+            `UPDATE seg_asignacion_punto
+             SET es_dependiente = ?
+             WHERE requisito_id = ?`,
+            [limpios.length ? 1 : 0, origenId]
+        );
+
         await conn.commit();
     } catch (err) {
         try { await conn.rollback(); } catch (_) { /* noop */ }
@@ -2618,7 +2921,7 @@ async function guardarLiguesPunto(pool, asignacionId, requisitoId, destinoIds, u
         conn.release();
     }
 
-    return listarCandidatosLigue(pool, asigId, origenId, usuario);
+    return listarCandidatosDependencia(pool, asigId, origenId, usuario);
 }
 
 async function obtenerGestion(pool, asignacionId, usuario = null) {
@@ -2669,6 +2972,7 @@ async function obtenerGestion(pool, asignacionId, usuario = null) {
                     p.fecha_inicio AS ges_fecha_inicio,
                     p.indicador_avance AS ges_indicador,
                     p.observaciones AS ges_observaciones,
+                    COALESCE(p.es_dependiente, 0) AS es_dependiente,
                     (SELECT MAX(d.creado_en) FROM seg_asignacion_documento d
                       WHERE d.asignacion_id = ? AND d.requisito_id = r.id) AS ultima_evidencia
              FROM seg_asignacion_punto p
@@ -2726,6 +3030,7 @@ async function obtenerGestion(pool, asignacionId, usuario = null) {
         const observaciones = row.ges_observaciones != null
             ? row.ges_observaciones
             : (row.cat_observaciones || null);
+        const esDependiente = !!Number(row.es_dependiente || 0);
         const estado = estadoPunto(documentos);
         /** Avance por cumplimiento (evidencias), no por nivel de acción. */
         const indicador = estado === 'cumple' ? 100 : (estado === 'parcial' ? 50 : 0);
@@ -2746,6 +3051,7 @@ async function obtenerGestion(pool, asignacionId, usuario = null) {
             indicador_avance: indicador,
             evidencia_requerida: row.evidencia_requerida || null,
             observaciones,
+            es_dependiente: esDependiente,
             formato_nombre: row.formato_nombre || null,
             formato_archivo: row.formato_archivo || null,
             formato_nombre_archivo: row.formato_nombre_archivo || null,
@@ -3196,6 +3502,10 @@ async function actualizarPuntoGestion(pool, asignacionId, requisitoId, datos = {
         campos.push('observaciones = ?');
         vals.push(obs || null);
     }
+    if (Object.prototype.hasOwnProperty.call(datos, 'es_dependiente')) {
+        campos.push('es_dependiente = ?');
+        vals.push(datos.es_dependiente ? 1 : 0);
+    }
     if (Object.prototype.hasOwnProperty.call(datos, 'indicador_avance')
         && !Object.prototype.hasOwnProperty.call(datos, 'accion_score')
         && !Object.prototype.hasOwnProperty.call(datos, 'tipo_accion')) {
@@ -3266,6 +3576,8 @@ module.exports = {
     actualizarPuntoGestion,
     listarCandidatosLigue,
     guardarLiguesPunto,
+    listarCandidatosDependencia,
+    guardarDependenciasPunto,
     listarHistorialEmpresa,
     obtenerHistorialDetalle,
     CARPETA_SISTEMA_DRIVE_ID

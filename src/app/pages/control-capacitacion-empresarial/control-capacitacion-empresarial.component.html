@@ -192,20 +192,37 @@
                       <span class="estatus-badge" [ngClass]="claseEstatus(row.estatus_acreditaciones)">
                         {{ row.estatus_acreditaciones }}
                       </span>
-                      <span
-                        *ngIf="alertaPlazo(row) as alerta"
-                        class="estatus-alerta"
-                        [ngClass]="alerta === 'roja' ? 'estatus-alerta--roja' : 'estatus-alerta--amarilla'"
-                        [attr.title]="titleAlertaPlazo(row)"
-                        aria-hidden="true">!</span>
                     </span>
                   </td>
                   <td class="text-center col-descarga">
-                    <span
-                      *ngIf="registroTieneDescarga(row)"
-                      class="descarga-indicator"
-                      title="Documentos ya descargados — clic para ver historial">
-                      <i class="fas fa-download" aria-hidden="true"></i>
+                    <span class="descarga-cell">
+                      <span
+                        *ngIf="registroTieneDescarga(row)"
+                        class="descarga-indicator"
+                        title="Documentos ya descargados — clic para ver historial">
+                        <i class="fas fa-download" aria-hidden="true"></i>
+                      </span>
+                      <ng-container *ngIf="alertaPlazo(row) as alerta">
+                        <button
+                          *ngIf="alerta === 'expirada'"
+                          type="button"
+                          class="plazo-expirado plazo-alerta-trigger"
+                          [attr.title]="titleAlertaPlazo(row)"
+                          [attr.aria-label]="titleAlertaPlazo(row)"
+                          [attr.aria-expanded]="alertaPlazoDetalleAbierto(row)"
+                          (click)="mostrarDetalleAlertaPlazo($event, row)">
+                          <i class="fas fa-hourglass-end" aria-hidden="true"></i>
+                        </button>
+                        <button
+                          *ngIf="alerta !== 'expirada'"
+                          type="button"
+                          class="estatus-alerta plazo-alerta-trigger"
+                          [ngClass]="alerta === 'roja' ? 'estatus-alerta--roja' : 'estatus-alerta--amarilla'"
+                          [attr.title]="titleAlertaPlazo(row)"
+                          [attr.aria-label]="titleAlertaPlazo(row)"
+                          [attr.aria-expanded]="alertaPlazoDetalleAbierto(row)"
+                          (click)="mostrarDetalleAlertaPlazo($event, row)">!</button>
+                      </ng-container>
                     </span>
                   </td>
                 </tr>
@@ -218,6 +235,15 @@
 
     </div>
   </div>
+</div>
+
+<div
+  class="plazo-alerta-detalle"
+  *ngIf="alertaPlazoDetalleVisible"
+  role="status"
+  [style.top.px]="alertaPlazoDetalleTop"
+  [style.left.px]="alertaPlazoDetalleLeft">
+  {{ alertaPlazoDetalleTexto }}
 </div>
 
 <div class="historial-gestion-modal" *ngIf="historialGestionSeleccionado" role="dialog" aria-modal="true" aria-label="Historial de Gestión">

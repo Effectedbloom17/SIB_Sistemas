@@ -27932,6 +27932,37 @@ app.put('/api/seguridad/asignacion/:id/puntos/:requisitoId/ligues', authMiddlewa
     }
 });
 
+app.get('/api/seguridad/asignacion/:id/puntos/:requisitoId/dependencias', authMiddleware, denyEmpresa, async (req, res) => {
+    try {
+        await poolNormativasReady;
+        const data = await seguridadAsignacionService.listarCandidatosDependencia(
+            poolNormativas,
+            req.params.id,
+            req.params.requisitoId,
+            req.user
+        );
+        res.json({ success: true, ...data });
+    } catch (error) {
+        responderErrorSeguridadAsignacion(res, error, 'Error al listar dependencias del punto');
+    }
+});
+
+app.put('/api/seguridad/asignacion/:id/puntos/:requisitoId/dependencias', authMiddleware, denyEmpresa, async (req, res) => {
+    try {
+        await poolNormativasReady;
+        const data = await seguridadAsignacionService.guardarDependenciasPunto(
+            poolNormativas,
+            req.params.id,
+            req.params.requisitoId,
+            req.body?.destino_requisito_ids || req.body?.destinos || [],
+            req.user
+        );
+        res.json({ success: true, message: 'Dependencias actualizadas.', ...data });
+    } catch (error) {
+        responderErrorSeguridadAsignacion(res, error, 'Error al guardar dependencias del punto');
+    }
+});
+
 app.post(
     '/api/seguridad/asignacion/:id/documentos',
     authMiddleware,

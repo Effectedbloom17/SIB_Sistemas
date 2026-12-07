@@ -3138,6 +3138,7 @@ export class BackendServices {
             responsable?: 'Empresa' | 'Cliente';
             fecha_inicio?: string | null;
             observaciones?: string | null;
+            es_dependiente?: boolean;
             indicador_avance?: number | null;
         }
     ): Observable<any> {
@@ -3160,6 +3161,23 @@ export class BackendServices {
     ): Observable<any> {
         return this.httpClient.put(
             `${this.baseUrl}/seguridad/asignacion/${asignacionId}/puntos/${requisitoId}/ligues`,
+            { destino_requisito_ids: destinoRequisitoIds || [] }
+        );
+    }
+
+    listarDependenciasPuntoSeguridad(asignacionId: number, requisitoId: number): Observable<any> {
+        return this.httpClient.get(
+            `${this.baseUrl}/seguridad/asignacion/${asignacionId}/puntos/${requisitoId}/dependencias`
+        );
+    }
+
+    guardarDependenciasPuntoSeguridad(
+        asignacionId: number,
+        requisitoId: number,
+        destinoRequisitoIds: number[]
+    ): Observable<any> {
+        return this.httpClient.put(
+            `${this.baseUrl}/seguridad/asignacion/${asignacionId}/puntos/${requisitoId}/dependencias`,
             { destino_requisito_ids: destinoRequisitoIds || [] }
         );
     }

@@ -836,7 +836,7 @@
                       <div class="cp-gestion-detail-panel__summary" *ngIf="!esConsultaEmpresa">
                         <div class="cp-gestion-detail-panel__stat">
                           <span class="cp-gestion-detail-panel__stat-label">Responsable principal</span>
-                          <span class="cp-gestion-detail-panel__stat-value">{{ r.responsable }}</span>
+                          <span class="cp-gestion-detail-panel__stat-value" [title]="r.responsable">{{ r.responsable }}</span>
                         </div>
                         <div class="cp-gestion-detail-panel__stat" *ngIf="colaboradoresCountGrupo(grupo) as nColab">
                           <span class="cp-gestion-detail-panel__stat-label">Colaboradores</span>
@@ -862,7 +862,7 @@
                       <div class="cp-gestion-detail-panel__summary cp-gestion-detail-panel__summary--consulta" *ngIf="esConsultaEmpresa && statsGrupoGestion(grupo) as st">
                         <div class="cp-gestion-detail-panel__stat">
                           <span class="cp-gestion-detail-panel__stat-label"><i class="fas fa-user-tie"></i> Responsable principal</span>
-                          <span class="cp-gestion-detail-panel__stat-value">{{ r.responsable }}</span>
+                          <span class="cp-gestion-detail-panel__stat-value" [title]="r.responsable">{{ r.responsable }}</span>
                         </div>
                         <div class="cp-gestion-detail-panel__stat">
                           <span class="cp-gestion-detail-panel__stat-label"><i class="fas fa-flag"></i> Inicio</span>
@@ -998,7 +998,40 @@
                             <th class="cp-gestion-act-table__col--date">Vencimiento</th>
                             <th class="cp-gestion-act-table__col--status">Estatus</th>
                             <th class="cp-gestion-act-table__col--assignees">Equipo</th>
-                            <th class="cp-gestion-act-table__col--obs">Observaciones</th>
+                            <th class="cp-gestion-act-table__col--obs">
+                              <span class="cp-gestion-act-table__th-label">
+                                Observaciones / Cambios
+                                <button
+                                  type="button"
+                                  class="cp-gestion-act-table__th-info"
+                                  [class.is-open]="tipObsCambiosAbierto"
+                                  (click)="toggleTipObsCambios($event)"
+                                  [attr.aria-expanded]="tipObsCambiosAbierto"
+                                  aria-describedby="cp-tip-obs-cambios"
+                                  aria-label="Información sobre Observaciones / Cambios"
+                                >
+                                  <i class="fas fa-info-circle" aria-hidden="true"></i>
+                                  <span
+                                    id="cp-tip-obs-cambios"
+                                    class="cp-gestion-act-table__th-tip"
+                                    role="tooltip"
+                                    [attr.aria-hidden]="!tipObsCambiosAbierto"
+                                  >
+                                    <span class="cp-gestion-act-table__th-tip-head">
+                                      <span class="cp-gestion-act-table__th-tip-badge" aria-hidden="true">
+                                        <i class="fas fa-clipboard-list"></i>
+                                      </span>
+                                      <span class="cp-gestion-act-table__th-tip-title">Desviaciones de la actividad</span>
+                                    </span>
+                                    <span class="cp-gestion-act-table__th-tip-body">
+                                      Registra aquí si esta actividad se apartó del plan del proyecto: cambios de alcance,
+                                      fechas, entregables, responsables o cualquier ajuste relevante. Deja el campo vacío
+                                      si se ejecutó conforme a lo planeado.
+                                    </span>
+                                  </span>
+                                </button>
+                              </span>
+                            </th>
                             <th class="cp-gestion-act-table__col--act" aria-label="Acciones"></th>
                           </tr>
                         </thead>
@@ -1165,7 +1198,7 @@
                                       [class.is-active]="actividadEsColaborador(item.proyecto, u)"
                                     >
                                       <span class="cp-assignee-stack__av cp-assignee-stack__av--sm" [style.background]="colorAvatar(u)">{{ iniciales(u) }}</span>
-                                      <span class="cp-gestion-assignees__name">{{ u }}</span>
+                                      <span class="cp-gestion-assignees__name" [title]="u">{{ u }}</span>
                                       <span class="cp-gestion-assignees__actions">
                                         <button
                                           type="button"
@@ -1203,8 +1236,9 @@
                                   (ngModelChange)="marcarGestionCambios()"
                                   (input)="autoAjustarTextareaObs($event)"
                                   [readonly]="!puedeEditarActividadGestion(item.proyecto, grupo)"
-                                  placeholder="Observaciones"
-                                  aria-label="Observaciones"
+                                  placeholder="Observaciones / Cambios"
+                                  aria-label="Observaciones / Cambios"
+                                  title="Indica si para esta actividad ocurrió un cambio con respecto al proyecto"
                                   wrap="soft"
                                 ></textarea>
                               </td>

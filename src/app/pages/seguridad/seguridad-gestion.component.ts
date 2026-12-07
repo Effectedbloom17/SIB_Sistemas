@@ -56,6 +56,8 @@ interface LigueCandidatoPunto {
   descripcion: string;
   formato_nombre: string | null;
   seleccionado: boolean;
+  /** Ligue impuesto por regla de dependencia (no se puede quitar aquí). */
+  bloqueado: boolean;
 }
 
 interface LigueCandidatoNorma {
@@ -153,6 +155,12 @@ interface PuntoGestion {
   fecha_terminacion: string | null;
   evidencia_requerida?: string | null;
   observaciones: string | null;
+  /** Si true, el cumplimiento espera evidencia en dependencias_destino. */
+  es_dependiente: boolean;
+  /** Puntos de los que depende (tabla aparte de ligues). */
+  dependencias_destino: LigueDestinoItem[];
+  /** Etiquetas de dependencias sin evidencia (solo si es_dependiente). */
+  dependencias_pendientes: string[];
   indicador_avance: number | null;
   responsable: 'Empresa' | 'Cliente';
   formato_nombre: string | null;
@@ -299,6 +307,22 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
   ligueCandidatos: LigueCandidatoNorma[] = [];
   /** IDs destino seleccionados en el panel. */
   ligueSeleccion = new Set<number>();
+  /** Ligues bloqueados por regla de dependencia (p. ej. 5.3 en el punto 5.4). */
+  ligueBloqueados = new Set<number>();
+  /** Capítulos abiertos en «Ligar formatos» (`normaId::clave`). Vacío = todos cerrados. */
+  private ligueCapsAbiertos = new Set<string>();
+  /** Menú propio de «Punto dependiente». */
+  depMenuAbierto = false;
+  /** Alerta visual al activar dependencia (no modal bloqueante). */
+  depAlertaVisible = false;
+  cargandoDeps = false;
+  guardandoDeps = false;
+  depBusqueda = '';
+  depCandidatos: LigueCandidatoNorma[] = [];
+  depSeleccion = new Set<number>();
+  private depCapsAbiertos = new Set<string>();
+  private depSavePendiente: number[] | null = null;
+  private depSaveInFlight = false;
   lecturaHtml: SafeHtml | null = null;
   imagenesSobrantes: ImagenPuntoLite[] = [];
   imagenAbierta: string | null = null;
@@ -986,7 +1010,10 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
           if (requisitoId) {
             const mismoPunto = this.puntoActivo?.id === requisitoId;
             this.puntoActivo = this.detalle.puntos.find((p) => p.id === requisitoId) || null;
-            if (!mismoPunto) this.resetPanelLigueUi();
+            if (!mismoPunto) {
+              this.resetPanelLigueUi();
+              this.resetPanelDepUi();
+            }
             if (!this.puntoActivo) {
               this.error = 'No se encontró el punto de la normativa.';
               this.lecturaHtml = null;
@@ -1004,6 +1031,16 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
               } else if (!saveEnCursoDeEste && !pendingDeEste) {
                 this.ligueSeleccion = new Set(
                   (this.puntoActivo.ligues_destino || []).map((l) => l.requisito_id)
+                );
+              }
+              if (!mismoPunto && this.puntoActivo.es_dependiente) {
+                this.depMenuAbierto = true;
+                this.cargarPanelDependencias();
+              } else if (this.depMenuAbierto && !this.depCandidatos.length) {
+                this.cargarPanelDependencias();
+              } else if (!this.depSaveInFlight && this.depSavePendiente == null) {
+                this.depSeleccion = new Set(
+                  (this.puntoActivo.dependencias_destino || []).map((l) => l.requisito_id)
                 );
               }
             }
@@ -1073,6 +1110,19 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
       fecha_terminacion: p.fecha_terminacion || p.ultima_evidencia || null,
       evidencia_requerida: p.evidencia_requerida || null,
       observaciones: p.observaciones || null,
+      es_dependiente: !!p.es_dependiente,
+      dependencias_destino: Array.isArray(p.dependencias_destino)
+        ? p.dependencias_destino.map((l: any) => ({
+          requisito_id: Number(l.requisito_id),
+          punto_norma: String(l.punto_norma || '').trim(),
+          normativa_id: l.normativa_id != null ? Number(l.normativa_id) : null,
+          normativa_codigo: String(l.normativa_codigo || '').trim(),
+          normativa_titulo: String(l.normativa_titulo || '').trim()
+        }))
+        : [],
+      dependencias_pendientes: Array.isArray(p.dependencias_pendientes)
+        ? p.dependencias_pendientes.map((x: any) => String(x || '').trim()).filter(Boolean)
+        : [],
       indicador_avance: p.indicador_avance != null && p.indicador_avance !== ''
         ? Number(p.indicador_avance)
         : null,
@@ -1144,12 +1194,20 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
 
   togglePanelLigue(): void {
     if (!this.puntoActivo || !this.detalle) return;
-    this.ligueAbierto = !this.ligueAbierto;
     if (this.ligueAbierto) {
-      this.cargarPanelLigues();
-    } else {
+      this.ligueAbierto = false;
       this.ligueBusqueda = '';
+    } else {
+      this.abrirPanelLigue();
+      return;
     }
+    this.cdr.markForCheck();
+  }
+
+  abrirPanelLigue(): void {
+    if (!this.puntoActivo || !this.detalle) return;
+    this.ligueAbierto = true;
+    this.cargarPanelLigues();
     this.cdr.markForCheck();
   }
 
@@ -1160,11 +1218,27 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
     this.ligueBusqueda = '';
     this.ligueCandidatos = [];
     this.ligueSeleccion = new Set();
+    this.ligueBloqueados = new Set();
+    this.ligueCapsAbiertos = new Set();
+  }
+
+  /** Abre capítulos que ya tienen al menos un punto ligado. */
+  private abrirCapitulosLigueConSeleccion(): void {
+    const abiertos = new Set<string>();
+    for (const norma of this.ligueCandidatos) {
+      for (const cap of this.capitulosLigue(norma)) {
+        if (cap.puntos.some((p) => this.ligueSeleccion.has(p.id))) {
+          abiertos.add(this.claveCapLigue(norma, cap.clave));
+        }
+      }
+    }
+    this.ligueCapsAbiertos = abiertos;
   }
 
   private resetPanelLigue(): void {
     this.resetPanelLigueUi();
-    // No vaciar colas ni inflight: deben terminar de persistirse.
+    this.resetPanelDepUi();
+    // No vaciar colas ni inflight de ligues: deben terminar de persistirse.
   }
 
   private mapearCandidatosLigue(res: any): LigueCandidatoNorma[] {
@@ -1181,7 +1255,8 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
             punto_norma: String(p.punto_norma || ''),
             descripcion: String(p.descripcion || ''),
             formato_nombre: p.formato_nombre || null,
-            seleccionado: !!p.seleccionado
+            seleccionado: !!p.seleccionado,
+            bloqueado: !!p.bloqueado
           }))
           : []
       }))
@@ -1193,6 +1268,19 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
     return raw
       .map((id: any) => Number(id))
       .filter((id: number) => Number.isFinite(id) && id > 0);
+  }
+
+  private idsBloqueadosDesdeRespuesta(res: any): number[] {
+    const raw = Array.isArray(res?.destino_bloqueados) ? res.destino_bloqueados : [];
+    const fromFlags = (Array.isArray(res?.candidatos) ? res.candidatos : [])
+      .flatMap((n: any) => Array.isArray(n?.puntos) ? n.puntos : [])
+      .filter((p: any) => !!p?.bloqueado)
+      .map((p: any) => Number(p.id));
+    return [...new Set(
+      [...raw, ...fromFlags]
+        .map((id: any) => Number(id))
+        .filter((id: number) => Number.isFinite(id) && id > 0)
+    )];
   }
 
   private cargarPanelLigues(): void {
@@ -1211,12 +1299,14 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
             return;
           }
           this.ligueCandidatos = this.mapearCandidatosLigue(res);
+          this.ligueBloqueados = new Set(this.idsBloqueadosDesdeRespuesta(res));
           const saveEnCursoDeEste = this.ligueSavesInFlight.has(origenId);
           const pendingDeEste = this.ligueSavePendientePorOrigen.has(origenId);
           if (!saveEnCursoDeEste && !pendingDeEste) {
             this.ligueSeleccion = new Set<number>(this.idsDestinoDesdeRespuesta(res));
             this.sincronizarLiguesEnPunto(origenId, [...this.ligueSeleccion]);
           }
+          this.abrirCapitulosLigueConSeleccion();
           this.cargandoLigues = false;
           this.cdr.markForCheck();
         },
@@ -1269,10 +1359,49 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
       .map(([clave, puntos]) => ({ clave, puntos }));
   }
 
+  private claveCapLigue(norma: LigueCandidatoNorma, clave: string): string {
+    return `${norma.asignacion_id}::${clave}`;
+  }
+
+  capituloLigueAbierto(norma: LigueCandidatoNorma, clave: string): boolean {
+    return this.ligueCapsAbiertos.has(this.claveCapLigue(norma, clave));
+  }
+
+  toggleCapituloLigue(norma: LigueCandidatoNorma, clave: string, event?: Event): void {
+    event?.stopPropagation();
+    const key = this.claveCapLigue(norma, clave);
+    if (this.ligueCapsAbiertos.has(key)) this.ligueCapsAbiertos.delete(key);
+    else this.ligueCapsAbiertos.add(key);
+    this.cdr.markForCheck();
+  }
+
   conteoLigueCapitulo(cap: { puntos: LigueCandidatoPunto[] }): string {
     const total = cap.puntos.length;
     const on = cap.puntos.filter((p) => this.ligueSeleccion.has(p.id)).length;
     return `${on}/${total}`;
+  }
+
+  capituloLigueCompleto(cap: { puntos: LigueCandidatoPunto[] }): boolean {
+    return !!cap.puntos.length && cap.puntos.every((p) => this.ligueSeleccion.has(p.id));
+  }
+
+  /** Liga (o intenta ligar) todos los puntos del capítulo. */
+  ligarCapituloCompleto(norma: LigueCandidatoNorma, cap: { clave: string; puntos: LigueCandidatoPunto[] }, event?: Event): void {
+    event?.stopPropagation();
+    if (!this.puntoActivo || !this.detalle || !cap.puntos.length) return;
+    if (this.capituloLigueCompleto(cap)) return;
+
+    const origenId = this.puntoActivo.id;
+    const asignacionId = this.detalle.asignacion.id;
+    const next = new Set(this.ligueSeleccion);
+    for (const p of cap.puntos) {
+      if (p.id !== origenId) next.add(p.id);
+    }
+    this.ligueSeleccion = next;
+    this.ligueCapsAbiertos.add(this.claveCapLigue(norma, cap.clave));
+    this.sincronizarLiguesEnPunto(origenId, [...next]);
+    this.cdr.markForCheck();
+    this.persistirLigues(asignacionId, origenId, [...next]);
   }
 
   trackByLiguePuntoId(_index: number, cand: LigueCandidatoPunto): number {
@@ -1283,6 +1412,10 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
     return this.ligueSeleccion.has(requisitoId);
   }
 
+  ligueBloqueado(requisitoId: number): boolean {
+    return this.ligueBloqueados.has(requisitoId);
+  }
+
   /** Seleccionar/deseleccionar liga evidencias del punto actual hacia el destino. */
   toggleLigueDestino(requisitoId: number): void {
     if (!this.puntoActivo || !this.detalle) return;
@@ -1291,6 +1424,16 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
     const rid = Number(requisitoId);
     if (!Number.isFinite(rid) || rid <= 0 || rid === origenId) return;
 
+    if (this.ligueBloqueado(rid) && this.ligueSeleccion.has(rid)) {
+      Swal.fire({
+        icon: 'info',
+        title: 'Ligue por dependencia',
+        text: 'Este punto está ligado por una regla de dependencia. Cámbiela en «Punto dependiente» del requisito origen.',
+        confirmButtonColor: '#b91c1c'
+      });
+      return;
+    }
+
     const next = new Set(this.ligueSeleccion);
     if (next.has(rid)) next.delete(rid);
     else next.add(rid);
@@ -1298,6 +1441,259 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
     this.sincronizarLiguesEnPunto(origenId, [...next]);
     this.cdr.markForCheck();
     this.persistirLigues(asignacionId, origenId, [...next]);
+  }
+
+  get depCandidatosFiltrados(): LigueCandidatoNorma[] {
+    const q = this.depBusqueda.trim().toLowerCase();
+    if (!q) return this.depCandidatos;
+    return this.depCandidatos
+      .map((n) => {
+        const normaHit = `${n.codigo} ${n.titulo}`.toLowerCase().includes(q);
+        const puntos = normaHit
+          ? n.puntos
+          : n.puntos.filter((p) =>
+            `${p.punto_norma} ${p.descripcion} ${p.formato_nombre || ''}`.toLowerCase().includes(q)
+          );
+        return { ...n, puntos };
+      })
+      .filter((n) => n.puntos.length > 0);
+  }
+
+  private claveCapDep(norma: LigueCandidatoNorma, clave: string): string {
+    return `dep:${norma.asignacion_id}::${clave}`;
+  }
+
+  capituloDepAbierto(norma: LigueCandidatoNorma, clave: string): boolean {
+    return this.depCapsAbiertos.has(this.claveCapDep(norma, clave));
+  }
+
+  toggleCapituloDep(norma: LigueCandidatoNorma, clave: string, event?: Event): void {
+    event?.stopPropagation();
+    const key = this.claveCapDep(norma, clave);
+    if (this.depCapsAbiertos.has(key)) this.depCapsAbiertos.delete(key);
+    else this.depCapsAbiertos.add(key);
+    this.cdr.markForCheck();
+  }
+
+  conteoDepCapitulo(cap: { puntos: LigueCandidatoPunto[] }): string {
+    const total = cap.puntos.length;
+    const on = cap.puntos.filter((p) => this.depSeleccion.has(p.id)).length;
+    return `${on}/${total}`;
+  }
+
+  capituloDepCompleto(cap: { puntos: LigueCandidatoPunto[] }): boolean {
+    return !!cap.puntos.length && cap.puntos.every((p) => this.depSeleccion.has(p.id));
+  }
+
+  marcarCapituloDep(norma: LigueCandidatoNorma, cap: { clave: string; puntos: LigueCandidatoPunto[] }, event?: Event): void {
+    event?.stopPropagation();
+    if (!this.puntoActivo || !this.detalle || !cap.puntos.length) return;
+    if (this.capituloDepCompleto(cap)) return;
+    const origenId = this.puntoActivo.id;
+    const next = new Set(this.depSeleccion);
+    for (const p of cap.puntos) {
+      if (p.id !== origenId) next.add(p.id);
+    }
+    this.depSeleccion = next;
+    this.depCapsAbiertos.add(this.claveCapDep(norma, cap.clave));
+    this.sincronizarDepsEnPunto(origenId, [...next]);
+    this.cdr.markForCheck();
+    this.persistirDependencias(this.detalle.asignacion.id, origenId, [...next]);
+  }
+
+  estaDepSeleccionado(requisitoId: number): boolean {
+    return this.depSeleccion.has(requisitoId);
+  }
+
+  private resetPanelDepUi(): void {
+    this.depMenuAbierto = false;
+    this.depAlertaVisible = false;
+    this.cargandoDeps = false;
+    this.guardandoDeps = false;
+    this.depBusqueda = '';
+    this.depCandidatos = [];
+    this.depSeleccion = new Set();
+    this.depCapsAbiertos = new Set();
+    this.depSavePendiente = null;
+    this.depSaveInFlight = false;
+  }
+
+  private abrirCapitulosDepConSeleccion(): void {
+    const abiertos = new Set<string>();
+    for (const norma of this.depCandidatos) {
+      for (const cap of this.capitulosLigue(norma)) {
+        if (cap.puntos.some((p) => this.depSeleccion.has(p.id))) {
+          abiertos.add(this.claveCapDep(norma, cap.clave));
+        }
+      }
+    }
+    this.depCapsAbiertos = abiertos;
+  }
+
+  private sincronizarDepsEnPunto(origenId: number, destinoIds: number[]): void {
+    const idSet = new Set(destinoIds);
+    const destinos: LigueDestinoItem[] = [];
+    for (const norma of this.depCandidatos) {
+      for (const p of norma.puntos) {
+        if (!idSet.has(p.id)) continue;
+        destinos.push({
+          requisito_id: p.id,
+          punto_norma: p.punto_norma,
+          normativa_id: norma.normativa_id,
+          normativa_codigo: norma.codigo,
+          normativa_titulo: norma.titulo
+        });
+      }
+    }
+    if (this.puntoActivo?.id === origenId) {
+      this.puntoActivo.dependencias_destino = destinos;
+      this.puntoActivo.es_dependiente = destinos.length > 0 ? true : this.puntoActivo.es_dependiente;
+    }
+    const enDetalle = this.detalle?.puntos?.find((p) => p.id === origenId);
+    if (enDetalle) {
+      enDetalle.dependencias_destino = destinos;
+      if (destinos.length) enDetalle.es_dependiente = true;
+    }
+  }
+
+  private cargarPanelDependencias(): void {
+    if (!this.puntoActivo || !this.detalle) return;
+    const origenId = this.puntoActivo.id;
+    const asignacionId = this.detalle.asignacion.id;
+    this.cargandoDeps = true;
+    this.backend.listarDependenciasPuntoSeguridad(asignacionId, origenId)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: (res: any) => {
+          if (this.puntoActivo?.id !== origenId) {
+            this.cargandoDeps = false;
+            this.cdr.markForCheck();
+            return;
+          }
+          this.depCandidatos = this.mapearCandidatosLigue(res);
+          if (!this.depSaveInFlight && this.depSavePendiente == null) {
+            this.depSeleccion = new Set<number>(this.idsDestinoDesdeRespuesta(res));
+            this.sincronizarDepsEnPunto(origenId, [...this.depSeleccion]);
+          }
+          this.abrirCapitulosDepConSeleccion();
+          this.cargandoDeps = false;
+          this.cdr.markForCheck();
+        },
+        error: (err: any) => {
+          if (this.puntoActivo?.id !== origenId) return;
+          this.cargandoDeps = false;
+          Swal.fire({
+            icon: 'error',
+            title: 'No se cargaron las dependencias',
+            text: err?.error?.message || 'Intente de nuevo.',
+            confirmButtonColor: '#b91c1c'
+          });
+          this.cdr.markForCheck();
+        }
+      });
+  }
+
+  private persistirDependencias(asignacionId: number, origenId: number, ids: number[]): void {
+    if (!asignacionId || !origenId) return;
+    const limpios = [...new Set(
+      ids.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0 && id !== origenId)
+    )];
+
+    if (this.depSaveInFlight) {
+      this.depSavePendiente = limpios;
+      return;
+    }
+
+    this.depSaveInFlight = true;
+    this.guardandoDeps = true;
+    this.backend.guardarDependenciasPuntoSeguridad(asignacionId, origenId, limpios)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: (res: any) => {
+          this.depSaveInFlight = false;
+          const pendiente = this.depSavePendiente;
+          this.depSavePendiente = null;
+          if (pendiente) {
+            this.persistirDependencias(asignacionId, origenId, pendiente);
+            return;
+          }
+          this.guardandoDeps = false;
+          if (this.puntoActivo?.id === origenId) {
+            const guardados = this.idsDestinoDesdeRespuesta(res, limpios);
+            this.depSeleccion = new Set(guardados);
+            this.sincronizarDepsEnPunto(origenId, guardados);
+            if (this.puntoActivo) {
+              this.puntoActivo.es_dependiente = true;
+            }
+          }
+          this.cdr.markForCheck();
+        },
+        error: (err: any) => {
+          this.depSaveInFlight = false;
+          this.depSavePendiente = null;
+          this.guardandoDeps = false;
+          Swal.fire({
+            icon: 'error',
+            title: 'No se guardaron las dependencias',
+            text: err?.error?.message || 'Intente de nuevo.',
+            confirmButtonColor: '#b91c1c'
+          });
+          this.cdr.markForCheck();
+        }
+      });
+  }
+
+  abrirMenuDependencias(): void {
+    if (!this.puntoActivo || !this.detalle) return;
+    this.depMenuAbierto = true;
+    this.cargarPanelDependencias();
+    this.cdr.markForCheck();
+  }
+
+  cerrarAlertaDep(): void {
+    this.depAlertaVisible = false;
+    this.cdr.markForCheck();
+  }
+
+  toggleDepDestino(requisitoId: number): void {
+    if (!this.puntoActivo || !this.detalle) return;
+    const origenId = this.puntoActivo.id;
+    const rid = Number(requisitoId);
+    if (!Number.isFinite(rid) || rid <= 0 || rid === origenId) return;
+
+    const next = new Set(this.depSeleccion);
+    const quitando = next.has(rid);
+    if (quitando) next.delete(rid);
+    else next.add(rid);
+    this.depSeleccion = next;
+    this.sincronizarDepsEnPunto(origenId, [...next]);
+    this.cdr.markForCheck();
+    this.persistirDependencias(this.detalle.asignacion.id, origenId, [...next]);
+  }
+
+  /** Activa/desactiva el modo dependiente. Sí solo muestra alerta visual y abre el menú. */
+  guardarEsDependiente(valor: boolean): void {
+    if (!this.puntoActivo || !this.detalle || this.guardandoPunto) return;
+    if (!!this.puntoActivo.es_dependiente === !!valor) {
+      if (valor) {
+        this.depAlertaVisible = true;
+        this.abrirMenuDependencias();
+      }
+      return;
+    }
+
+    if (valor) {
+      this.depAlertaVisible = true;
+      this.abrirMenuDependencias();
+      this.puntoActivo.es_dependiente = true;
+      this.guardarCamposPunto(this.puntoActivo.id, { es_dependiente: true });
+      return;
+    }
+
+    this.depAlertaVisible = false;
+    this.depMenuAbierto = false;
+    this.puntoActivo.es_dependiente = false;
+    this.guardarCamposPunto(this.puntoActivo.id, { es_dependiente: false });
   }
 
   private sincronizarLiguesEnPunto(origenId: number, destinoIds: number[]): void {
@@ -1400,6 +1796,7 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
           const guardados = this.idsDestinoDesdeRespuesta(res, limpios);
           if (this.puntoActivo?.id === origenId) {
             this.ligueSeleccion = new Set(guardados);
+            this.ligueBloqueados = new Set(this.idsBloqueadosDesdeRespuesta(res));
             if (Array.isArray(res?.candidatos)) {
               this.ligueCandidatos = this.mapearCandidatosLigue(res);
             }
@@ -2518,6 +2915,7 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
       responsable?: 'Empresa' | 'Cliente';
       fecha_inicio?: string | null;
       observaciones?: string | null;
+      es_dependiente?: boolean;
     }
   ): void {
     if (!this.detalle) return;
@@ -2577,6 +2975,38 @@ export class SeguridadGestionComponent implements OnInit, OnDestroy {
   etiquetaEstado(estado: string): string {
     if (estado === 'cumple') return 'Cumple';
     return 'No cumple';
+  }
+
+  totalDependencias(punto: PuntoGestion | null | undefined): number {
+    return (punto?.dependencias_destino || []).length;
+  }
+
+  dependenciasCompletadas(punto: PuntoGestion | null | undefined): number {
+    const total = this.totalDependencias(punto);
+    if (!total) return 0;
+    const pend = (punto?.dependencias_pendientes || []).length;
+    return Math.max(0, total - pend);
+  }
+
+  dependenciasCompletas(punto: PuntoGestion | null | undefined): boolean {
+    const total = this.totalDependencias(punto);
+    return !!total && this.dependenciasCompletadas(punto) >= total;
+  }
+
+  /** Etiqueta corta del origen de un documento ligado (prioriza el punto). */
+  etiquetaOrigenDocumento(doc: DocumentoItem | null | undefined): string {
+    if (!doc) return 'Punto ligado';
+    const punto = String(doc.origen_punto_norma || '').trim();
+    if (punto) return `Punto ${punto}`;
+    const etiqueta = String(doc.origen_etiqueta || '').trim();
+    if (etiqueta) {
+      const sinNom = etiqueta
+        .replace(/^NOM[-\s]?\d+[^·]*·\s*/i, '')
+        .replace(/^Punto\s+/i, '')
+        .trim();
+      return sinNom ? `Punto ${sinNom.split('·')[0].trim()}` : etiqueta;
+    }
+    return 'Punto ligado';
   }
 
   fechaCorta(iso: string | null | undefined): string {

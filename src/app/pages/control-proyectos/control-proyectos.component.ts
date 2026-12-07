@@ -518,6 +518,7 @@ export class ControlProyectosComponent implements OnInit, OnDestroy {
   menuEstatusGestionStyle: { top: string; left: string } | null = null;
   menuResponsablesGestionIndice: number | null = null;
   menuResponsablesGestionStyle: { top: string; left: string } | null = null;
+  tipObsCambiosAbierto = false;
   busquedaResponsablesGestion = '';
   backlogAgrupadoLista: GrupoProyectoBacklog[] = [];
   usuariosInternos: UsuarioInternoControl[] = [];
@@ -724,6 +725,7 @@ export class ControlProyectosComponent implements OnInit, OnDestroy {
   onDocumentClick(): void {
     this.backlogMenuAbiertoClave = null;
     this.menuAgregarActividadAbierto = false;
+    this.tipObsCambiosAbierto = false;
     this.cerrarMenuPrioridadGestion();
     this.cerrarMenuEstatusGestion();
     this.cerrarMenuResponsablesGestion();
@@ -779,8 +781,24 @@ export class ControlProyectosComponent implements OnInit, OnDestroy {
     this.cerrarComboboxesRegistro();
   }
 
+  toggleTipObsCambios(event?: Event): void {
+    event?.preventDefault();
+    event?.stopPropagation();
+    this.tipObsCambiosAbierto = !this.tipObsCambiosAbierto;
+  }
+
+  cerrarTipObsCambios(): void {
+    this.tipObsCambiosAbierto = false;
+  }
+
   @HostListener('document:keydown.escape', ['$event'])
   onDocumentEscape(event: KeyboardEvent): void {
+    if (this.tipObsCambiosAbierto) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cerrarTipObsCambios();
+      return;
+    }
     if (this.pedidoDialogoAbierto) {
       event.preventDefault();
       event.stopPropagation();

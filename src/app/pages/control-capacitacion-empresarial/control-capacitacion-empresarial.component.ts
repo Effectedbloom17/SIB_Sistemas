@@ -1,11 +1,11 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import Swal from 'sweetalert2';
 import { AuthService } from 'src/app/services/auth.service';
 import { BackendServices } from 'src/app/services/backend.services';
-import { formatearFechaHoraDescargaMexico, obtenerFechaHoyLocal } from 'src/app/utils/fecha.util';
+import { formatearFechaHoraDescargaMexico, obtenerFechaHoyLocal, partesFechaMexico } from 'src/app/utils/fecha.util';
 
 export interface IndicadorCumplimientoControl {
   plazo_dias_habiles: number;
@@ -15,7 +15,7 @@ export interface IndicadorCumplimientoControl {
   pendientes_vencidos: number;
 }
 
-export type AlertaPlazoEstatus = 'amarilla' | 'roja';
+export type AlertaPlazoEstatus = 'amarilla' | 'roja' | 'expirada';
 
 export type EstadoPasoTimeline = 'done' | 'current' | 'pending';
 
@@ -94,6 +94,11 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
   empresasUnicas: { id: number; nombre: string }[] = [];
   historialGestionSeleccionado: RegistroControlCapacitacion | null = null;
   marcandoPendienteAcuse = false;
+  alertaPlazoDetalleVisible = false;
+  alertaPlazoDetalleTexto = '';
+  alertaPlazoDetalleTop = 0;
+  alertaPlazoDetalleLeft = 0;
+  alertaPlazoDetalleClave: string | null = null;
 
   // Filtros
   textoBusqueda = '';
@@ -336,9 +341,10 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
   }
 
   /**
-   * Alerta visual junto al estatus (sin cambiar el badge):
-   * - Amarilla: quedan de 3 a 10 días hábiles
-   * - Roja: quedan menos de 3 días hábiles (incluye vencido)
+   * Alerta visual de plazo de entrega (junto a Descarga):
+   * - Amarilla: quedan de 3 a 10 días hábiles (aún vigente)
+   * - Roja: quedan menos de 3 días hábiles (aún vigente)
+   * - Expirada: ya pasó el límite de 10 días hábiles
    */
   alertaPlazo(registro: RegistroControlCapacitacion | null): AlertaPlazoEstatus | null {
     if (!registro) return null;
@@ -346,12 +352,13 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
     const pendienteEntrega = estatus === 'Generadas' || estatus === this.ESTATUS_PENDIENTE_ACUSE;
     if (!pendienteEntrega || !registro.fecha_inicio_plazo_entrega) return null;
 
+    if (registro.cumplimiento_plazo === 'pendiente_fuera_tiempo') {
+      return 'expirada';
+    }
+
     const dias = registro.dias_habiles_restantes;
     const diasNum = dias == null ? null : Number(dias);
-    if (diasNum == null || Number.isNaN(diasNum)) {
-      if (registro.cumplimiento_plazo === 'pendiente_fuera_tiempo') return 'roja';
-      return null;
-    }
+    if (diasNum == null || Number.isNaN(diasNum)) return null;
     if (diasNum < 3) return 'roja';
     if (diasNum <= 10) return 'amarilla';
     return null;
@@ -364,13 +371,105 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
     const limite = registro?.fecha_limite_plazo_entrega
       ? this.formatearSoloFecha(registro.fecha_limite_plazo_entrega)
       : '—';
-    if (alerta === 'roja') {
-      if (dias != null && Number(dias) > 0) {
-        return `Quedan ${dias} día(s) hábil(es). Límite: ${limite}`;
-      }
-      return `Plazo vencido o con menos de 3 días hábiles. Límite: ${limite}`;
+    if (alerta === 'expirada') {
+      const vencidos = this.diasVencidosPlazo(registro);
+      const textoDias = vencidos == null
+        ? 'ya pasó el plazo de 10 días hábiles'
+        : (vencidos === 1 ? 'lleva 1 día vencido' : `lleva ${vencidos} días vencido`);
+      return `Formato expirado: ${textoDias}. Límite: ${limite}`;
     }
-    return `Quedan ${dias} día(s) hábil(es) (de 3 a 10). Límite: ${limite}`;
+    if (alerta === 'roja') {
+      return `Plazo vigente: quedan ${dias ?? 0} día(s) hábil(es). Límite: ${limite}`;
+    }
+    return `Plazo vigente: quedan ${dias} día(s) hábil(es) (de 3 a 10). Límite: ${limite}`;
+  }
+
+  /** Días de calendario transcurridos desde el límite hasta hoy (México). */
+  diasVencidosPlazo(registro: RegistroControlCapacitacion | null): number | null {
+    if (!registro || this.alertaPlazo(registro) !== 'expirada') return null;
+    const limite = this.parseSoloDia(registro.fecha_limite_plazo_entrega);
+    const hoy = this.parseSoloDia(this.fechaHoyMexico());
+    if (!limite || !hoy) return null;
+    const ms = hoy.getTime() - limite.getTime();
+    if (ms <= 0) return 1;
+    return Math.max(1, Math.round(ms / 86400000));
+  }
+
+  private fechaHoyMexico(): string {
+    const p = partesFechaMexico(new Date());
+    return `${p.year}-${p.month}-${p.day}`;
+  }
+
+  private parseSoloDia(valor?: string | null): Date | null {
+    const match = String(valor || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return null;
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0, 0);
+  }
+
+  /**
+   * En PC el title nativo sigue sirviendo al pasar el mouse.
+   * En móvil/tablet un toque en el icono muestra el detalle del plazo.
+   */
+  mostrarDetalleAlertaPlazo(event: Event, registro: RegistroControlCapacitacion): void {
+    event.stopPropagation();
+    event.preventDefault();
+
+    const clave = this.claveDetalleAlertaPlazo(registro);
+    if (this.alertaPlazoDetalleVisible && this.alertaPlazoDetalleClave === clave) {
+      this.cerrarDetalleAlertaPlazo();
+      return;
+    }
+
+    const texto = this.titleAlertaPlazo(registro);
+    if (!texto) return;
+
+    const target = event.currentTarget as HTMLElement | null;
+    const rect = target?.getBoundingClientRect();
+    const margen = 12;
+    const ancho = Math.min(280, window.innerWidth - margen * 2);
+    const leftBase = rect
+      ? rect.left + (rect.width / 2) - (ancho / 2)
+      : margen;
+    const left = Math.min(Math.max(margen, leftBase), window.innerWidth - ancho - margen);
+    const topAbajo = rect ? rect.bottom + 8 : 72;
+    const topArriba = rect ? rect.top - 8 : 72;
+    const mostrarArriba = topAbajo + 72 > window.innerHeight && topArriba > 80;
+
+    this.alertaPlazoDetalleTexto = texto;
+    this.alertaPlazoDetalleLeft = left;
+    this.alertaPlazoDetalleTop = mostrarArriba ? topArriba : topAbajo;
+    this.alertaPlazoDetalleClave = clave;
+    this.alertaPlazoDetalleVisible = true;
+  }
+
+  alertaPlazoDetalleAbierto(registro: RegistroControlCapacitacion | null): boolean {
+    return this.alertaPlazoDetalleVisible
+      && this.alertaPlazoDetalleClave === this.claveDetalleAlertaPlazo(registro);
+  }
+
+  private claveDetalleAlertaPlazo(registro: RegistroControlCapacitacion | null): string {
+    if (!registro) return '';
+    return String(registro.programado_id || registro.no || '');
+  }
+
+  cerrarDetalleAlertaPlazo(): void {
+    this.alertaPlazoDetalleVisible = false;
+    this.alertaPlazoDetalleTexto = '';
+    this.alertaPlazoDetalleClave = null;
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClickCerrarAlertaPlazo(event: Event): void {
+    if (!this.alertaPlazoDetalleVisible) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('.plazo-alerta-trigger') || target?.closest('.plazo-alerta-detalle')) return;
+    this.cerrarDetalleAlertaPlazo();
+  }
+
+  @HostListener('window:scroll')
+  @HostListener('window:resize')
+  onViewportChangeCerrarAlertaPlazo(): void {
+    if (this.alertaPlazoDetalleVisible) this.cerrarDetalleAlertaPlazo();
   }
 
   formatearSoloFecha(valor?: string | null): string {
