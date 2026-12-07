@@ -144,11 +144,13 @@ Ejemplo: **Cursos de hoy** + **Próximos cursos**.
 - Acciones (**Agregar básicos…**, **Asignar documento**): **una debajo de otra,
   a lo ancho** (no amontonadas en wrap raro).
 - Entrega de documentos (SP-F-03): **Formato interactivo** a lo ancho. El formato
-  abre a pantalla completa; Volver es icono; Vista de formato, Guardar y Generar
-  PDF van en la misma fila. Firmar documento abre el lienzo; Cancelar, Limpiar
-  y Autorizar firma van juntos. Materiales: una fila al inicio y **Agregar
-  material** a lo ancho; quitar en icono. Encabezado olivo; en teléfono el logo
-  a la izquierda y, junto a él, código, revisión y fecha cada uno al lado de su número.
+  abre a pantalla completa; Volver es icono; Vista de formato, Guardar (icono de
+  base de datos) y Generar PDF van en la misma fila. Generar PDF muestra modal
+  de progreso olivo. Firmar documento abre el lienzo; Cancelar, Limpiar y
+  Autorizar firma van juntos; el nombre de quien recibe queda debajo de la
+  firma. Materiales: una fila al inicio y **Agregar material** a lo ancho;
+  quitar en icono. Encabezado olivo; en teléfono el logo a la izquierda y, junto
+  a él, código, revisión y fecha cada uno al lado de su número.
 - Documentos principales / complementarios: **3 por fila** (o **2** bajo ~380px);
   tarjetas compactas; acciones en icono; animación de entrada corta.
 

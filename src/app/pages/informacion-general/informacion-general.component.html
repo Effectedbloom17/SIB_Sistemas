@@ -1166,7 +1166,7 @@
         </button>
         <button type="button" class="spf03-btn spf03-btn--ghost" *ngIf="esPerfilAdmin && !entregaVistaFormato" (click)="guardarFormatoInteractivoEntrega()"
           [disabled]="entregaInteractivaCargando || entregaInteractivaGuardando || entregaInteractivaGenerando || entregaInteractivaAutorizando">
-          <i class="fas" [ngClass]="entregaInteractivaGuardando ? 'fa-spinner fa-spin' : 'fa-save'" aria-hidden="true"></i>
+          <i class="fas" [ngClass]="entregaInteractivaGuardando ? 'fa-spinner fa-spin' : 'fa-database'" aria-hidden="true"></i>
           <span>{{ entregaInteractivaGuardando ? 'Guardando' : 'Guardar' }}</span>
         </button>
         <button type="button" class="spf03-btn spf03-btn--solid" *ngIf="esPerfilAdmin && !entregaVistaFormato" (click)="generarFormatoInteractivoEntrega()"
@@ -1273,11 +1273,6 @@
       </label>
 
       <section class="spf03-firma" aria-label="Persona que recibe">
-        <label class="spf03-field">
-          <span>Nombre de la persona que recibe</span>
-          <input type="text" name="spf03Recibe" [(ngModel)]="entregaInteractiva.personaRecibe" autocomplete="name" [readonly]="!esPerfilAdmin">
-        </label>
-
         <div class="spf03-firma-acciones" *ngIf="esPerfilAdmin && !entregaFirmaEditando && !entregaFirmaPixelada">
           <button type="button" class="spf03-btn spf03-btn--solid" (click)="abrirPanelFirmaEntrega()">
             <i class="fas fa-signature" aria-hidden="true"></i>
@@ -1308,10 +1303,16 @@
 
         <div class="spf03-firma-vista" *ngIf="!entregaFirmaEditando && entregaFirmaPixelada">
           <img [src]="entregaFirmaPixelada" alt="Firma protegida">
-          <p class="spf03-firma-nota">Firma registrada. En pantalla se muestra pixelada.</p>
+          <p class="spf03-firma-nota" *ngIf="!entregaFirmaPendienteLocal">Firma registrada. En pantalla se muestra pixelada.</p>
+          <p class="spf03-firma-nota" *ngIf="entregaFirmaPendienteLocal">Firma guardada en este dispositivo. Se subirá al recuperar la conexión.</p>
         </div>
 
         <div class="spf03-firma__linea" *ngIf="!entregaFirmaEditando && !entregaFirmaPixelada" aria-hidden="true"></div>
+
+        <label class="spf03-field spf03-firma__nombre">
+          <span>Nombre de la persona que recibe</span>
+          <input type="text" name="spf03Recibe" [(ngModel)]="entregaInteractiva.personaRecibe" autocomplete="name" [readonly]="!esPerfilAdmin">
+        </label>
         <p class="spf03-firma__leyenda">Nombre y firma de la persona que recibe</p>
       </section>
     </form>

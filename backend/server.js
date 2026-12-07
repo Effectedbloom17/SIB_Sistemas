@@ -20049,7 +20049,7 @@ app.post('/api/cursos-programados/:programadoId/generar-entrega-documentos-drive
         const templateId = String(
             process.env.GOOGLE_DOCS_ENTREGA_DOCUMENTOS_TEMPLATE_ID
             || process.env.GOOGLE_DOCS_SPF03_TEMPLATE_ID
-            || '16X-3Ip26Gprfz4JnHmWdh6GZPeeutIfD9sEKsX2iKi8'
+            || '1q8ze-de5PeD9eSiJK60I0bCV0oLAeKh8rv33GTu6aas'
         ).trim();
 
         if (!templateId) {
@@ -20368,7 +20368,7 @@ app.post('/api/cursos-programados/:programadoId/entrega-documentos-interactivo/v
         const templateId = String(
             process.env.GOOGLE_DOCS_ENTREGA_DOCUMENTOS_TEMPLATE_ID
             || process.env.GOOGLE_DOCS_SPF03_TEMPLATE_ID
-            || '16X-3Ip26Gprfz4JnHmWdh6GZPeeutIfD9sEKsX2iKi8'
+            || '1q8ze-de5PeD9eSiJK60I0bCV0oLAeKh8rv33GTu6aas'
         ).trim();
         await asegurarTablaEntregaInteractiva();
         const datos = normalizarEntregaInteractiva(req.body || {});
