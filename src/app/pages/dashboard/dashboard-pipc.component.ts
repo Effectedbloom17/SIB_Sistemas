@@ -15,6 +15,7 @@ interface EmpresaPipc {
   logo: string | null;
   logo_url: string | null;
   nombre_empresa: string;
+  observaciones_biznaga: number;
 }
 
 interface ResolutivoPipc {
@@ -210,6 +211,10 @@ export class DashboardPipcComponent implements OnInit, OnDestroy {
     return Math.max(this.totalDocumentos - this.documentosCompletos, 0);
   }
 
+  get observacionesBiznaga(): number {
+    return this.empresas.reduce((acc, e) => acc + (Number(e.observaciones_biznaga) || 0), 0);
+  }
+
   get cumplimiento(): number {
     if (!this.totalDocumentos) return 0;
     return Math.round((this.documentosCompletos / this.totalDocumentos) * 100);
@@ -346,7 +351,8 @@ export class DashboardPipcComponent implements OnInit, OnDestroy {
       pasos_completados: this.pasos(empresa?.pasos_completados),
       logo: empresa?.logo || null,
       logo_url: empresa?.logo_url || null,
-      nombre_empresa: String(empresa?.nombre_empresa || '').trim()
+      nombre_empresa: String(empresa?.nombre_empresa || '').trim(),
+      observaciones_biznaga: Number(empresa?.observaciones_biznaga) || 0
     };
   }
 

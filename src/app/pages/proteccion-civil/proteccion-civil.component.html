@@ -68,6 +68,15 @@
           <div class="kpi-cell-sub"><span class="kpi-cell-dot" style="background:#fb6340"></span>Sin completar</div>
         </div>
 
+        <div class="kpi-cell" *ngIf="!embebido" [style.animation-delay]="'0.30s'" [style.--kpi-accent]="'#8898aa'">
+          <div class="kpi-cell-icon" style="background: linear-gradient(135deg,#8898aa,#525f7f)">
+            <i class="fas fa-comment-dots"></i>
+          </div>
+          <div class="kpi-cell-valor">{{ observacionesBiznagaDashboard }}</div>
+          <div class="kpi-cell-label">Observaciones</div>
+          <div class="kpi-cell-sub"><span class="kpi-cell-dot" style="background:#8898aa"></span>Marcadas Biznaga</div>
+        </div>
+
       </div>
 
       <section *ngIf="embebido && !esUsuarioEmpresa && vistaActual === 'empresas'"
@@ -1984,7 +1993,30 @@
               <div class="pc-ops-workflow-layout" *ngIf="opsPipcAsignados.length > 0">
                   <aside class="pc-ops-workflow-sidebar">
                     <div class="pc-ops-pipc-block mb-4" *ngFor="let pipc of opsPipcAsignados; trackBy: trackByPipcAsignado">
-                      <label class="pc-ops-field-label">{{ pipc.nombre_documento }}</label>
+                      <div class="pc-ops-pipc-block__head">
+                        <label class="pc-ops-field-label mb-0">{{ pipc.nombre_documento }}</label>
+                        <div class="pc-ops-origen-toggle"
+                             *ngIf="mostrarSelectorOrigenObservaciones"
+                             role="group"
+                             [attr.aria-label]="'Origen de observaciones de ' + pipc.nombre_documento">
+                          <button type="button"
+                                  class="pc-ops-origen-toggle__btn"
+                                  [class.is-active]="getOrigenObservacionPipc(pipc) === 'cliente'"
+                                  [disabled]="!puedeElegirOrigenObservacion(pipc)"
+                                  title="{{ puedeElegirOrigenObservacion(pipc) ? 'Marcar como Cliente' : 'Sube al menos un archivo de observaciones' }}"
+                                  (click)="guardarOrigenObservacionPipc(pipc, 'cliente')">
+                            Cliente
+                          </button>
+                          <button type="button"
+                                  class="pc-ops-origen-toggle__btn"
+                                  [class.is-active]="getOrigenObservacionPipc(pipc) === 'biznaga'"
+                                  [disabled]="!puedeElegirOrigenObservacion(pipc)"
+                                  title="{{ puedeElegirOrigenObservacion(pipc) ? 'Marcar como Biznaga' : 'Sube al menos un archivo de observaciones' }}"
+                                  (click)="guardarOrigenObservacionPipc(pipc, 'biznaga')">
+                            Biznaga
+                          </button>
+                        </div>
+                      </div>
 
                       <div class="mb-3">
                         <label class="pc-ops-field-label pc-ops-field-label--sub">Observaciones 1</label>

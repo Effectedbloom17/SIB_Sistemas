@@ -43,6 +43,12 @@
       <div class="kpi-cell-label">Documentos pendientes</div>
       <div class="kpi-cell-sub"><span class="kpi-cell-dot" style="background:#fb6340"></span>Sin completar</div>
     </div>
+    <div class="kpi-cell" [style.--kpi-accent]="'#8898aa'">
+      <div class="kpi-cell-icon" style="background:linear-gradient(135deg,#8898aa,#525f7f)"><i class="fas fa-comment-dots"></i></div>
+      <div class="kpi-cell-valor">{{ observacionesBiznaga }}</div>
+      <div class="kpi-cell-label">Observaciones</div>
+      <div class="kpi-cell-sub"><span class="kpi-cell-dot" style="background:#8898aa"></span>Marcadas Biznaga</div>
+    </div>
   </div>
 
   <div class="pc-feature-carousel pc-feature-carousel--resumen pc-resolutivos-analytics" *ngIf="puedeVerResolutivos">

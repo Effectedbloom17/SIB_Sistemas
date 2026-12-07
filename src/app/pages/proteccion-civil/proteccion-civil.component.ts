@@ -144,6 +144,8 @@ interface EmpresaPC {
   progreso_pct?: number;
   pasos_detalle?: PasoPipcDetalle[];
   ciclo_cerrado_at?: string | null;
+  /** 1 si este PIPC tiene observación marcada Biznaga con archivo. */
+  observaciones_biznaga?: number;
 }
 
 interface PipcTerminadoReciente {
@@ -2072,7 +2074,8 @@ export class ProteccionCivilComponent implements OnInit, OnDestroy {
       paso_actual: empresa?.paso_actual ? String(empresa.paso_actual).trim() : null,
       paso_actual_id: empresa?.paso_actual_id ? String(empresa.paso_actual_id).trim() : null,
       progreso_pct: progresoPct,
-      pasos_detalle: pasosDetalle
+      pasos_detalle: pasosDetalle,
+      observaciones_biznaga: Number(empresa?.observaciones_biznaga) || 0
     };
   }
 
@@ -2488,6 +2491,11 @@ export class ProteccionCivilComponent implements OnInit, OnDestroy {
 
   get totalDocumentosAsignados(): number {
     return this.empresasUnicasFiltradas.reduce((acc, e) => acc + (Number(e.documentos_totales) || 0), 0);
+  }
+
+  /** Observaciones marcadas como Biznaga (con archivo cargado) en el filtro actual. */
+  get observacionesBiznagaDashboard(): number {
+    return this.empresasFiltradas.reduce((acc, e) => acc + (Number(e.observaciones_biznaga) || 0), 0);
   }
 
   get documentosCompletosDashboard(): number {
@@ -3040,6 +3048,36 @@ export class ProteccionCivilComponent implements OnInit, OnDestroy {
 
   fechaObsCampo(pipc: PcPipcAsignadoOps): string {
     return `fecha_obs_${pipc.documento_id}`;
+  }
+
+  /** Selector Cliente/Biznaga: solo con 2+ PIPC en el trámite. */
+  get mostrarSelectorOrigenObservaciones(): boolean {
+    return this.opsPipcAsignados.length >= 2;
+  }
+
+  claveOrigenObsPipc(pipc: PcPipcAsignadoOps): string {
+    return `origen_obs_${pipc.documento_id}`;
+  }
+
+  pipcTieneObservacionCargada(pipc: PcPipcAsignadoOps): boolean {
+    return this.tieneWorkflowArchivo(pipc.clave_obs_1) || this.tieneWorkflowArchivo(pipc.clave_obs_2);
+  }
+
+  puedeElegirOrigenObservacion(pipc: PcPipcAsignadoOps): boolean {
+    // Se puede marcar Cliente/Biznaga con archivo cargado, aunque el paso esté cerrado.
+    return this.pipcTieneObservacionCargada(pipc);
+  }
+
+  getOrigenObservacionPipc(pipc: PcPipcAsignadoOps): 'cliente' | 'biznaga' | null {
+    const raw = String(this.opsNotasWorkflow[this.claveOrigenObsPipc(pipc)] || '').trim().toLowerCase();
+    if (raw === 'biznaga' || raw === 'cliente') return raw;
+    return null;
+  }
+
+  guardarOrigenObservacionPipc(pipc: PcPipcAsignadoOps, origen: 'cliente' | 'biznaga'): void {
+    if (!this.puedeElegirOrigenObservacion(pipc)) return;
+    if (this.getOrigenObservacionPipc(pipc) === origen) return;
+    this.guardarNotaCentroOps(this.claveOrigenObsPipc(pipc), origen);
   }
 
   fechaResolutivoTipoCampo(pipc: PcPipcAsignadoOps, tipo: PcResolutivoTipoUi['tipo']): string {
