@@ -195,6 +195,15 @@ export const AdminLayoutRoutes: Routes = [
         data: { roles: ['administrador', 'ambiental'] }
     },
 
+    // Mediciones Ambientales · Estudios de Iluminación (SP-F-25 / nodo Reconocimiento)
+    {
+        path: 'mediciones-ambientales/estudios-iluminacion',
+        loadChildren: () => import('../../pages/mediciones-ambientales/estudios-iluminacion/estudios-iluminacion.module')
+            .then(m => m.EstudiosIluminacionModule),
+        canActivate: [RoleGuard],
+        data: { roles: ['administrador', 'ambiental'] }
+    },
+
     // Visible para todos los perfiles autenticados, incluida empresa (consulta de Gestión)
     {
         path: 'control-proyectos',

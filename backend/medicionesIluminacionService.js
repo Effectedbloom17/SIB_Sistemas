@@ -1,0 +1,473 @@
+/**
+ * Estudios de iluminación — persistencia en BD biznaga.
+ */
+
+const catalog = require('./medicionesIluminacionCatalog');
+
+const TABLA_ESTUDIOS = 'mediciones_iluminacion';
+const TABLA_RECONOCIMIENTO = 'medicion_iluminacion_reconocimiento';
+
+let tablaLista = false;
+
+function safeJsonParse(raw, fallback) {
+    if (raw == null || raw === '') return fallback;
+    if (typeof raw === 'object') return raw;
+    try {
+        return JSON.parse(raw);
+    } catch {
+        return fallback;
+    }
+}
+
+function sanitizarNombreEmpresaCarpeta(nombre) {
+    return String(nombre || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^A-Za-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 60) || 'Empresa';
+}
+
+function anioActualMexico() {
+    return Number(
+        new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'America/Mexico_City',
+            year: 'numeric'
+        }).format(new Date())
+    );
+}
+
+async function asegurarTablas(pool) {
+    if (!pool || tablaLista) return;
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`${TABLA_ESTUDIOS}\` (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            empresa_id INT NOT NULL,
+            nombre_empresa VARCHAR(255) NOT NULL,
+            anio SMALLINT UNSIGNED NOT NULL,
+            sumatorio SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+            codigo_carpeta VARCHAR(160) NOT NULL,
+            drive_empresa_folder_id VARCHAR(128) NULL,
+            drive_estudio_folder_id VARCHAR(128) NULL,
+            drive_repositorio_folder_id VARCHAR(128) NULL,
+            nodos_estado JSON NULL,
+            activo TINYINT(1) NOT NULL DEFAULT 1,
+            creado_por VARCHAR(120) NULL,
+            creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            actualizado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uk_med_ilu_codigo (codigo_carpeta),
+            KEY idx_med_ilu_empresa (empresa_id),
+            KEY idx_med_ilu_anio (anio)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`${TABLA_RECONOCIMIENTO}\` (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            medicion_id INT UNSIGNED NOT NULL,
+            planos_drive_file_id VARCHAR(128) NULL,
+            planos_nombre VARCHAR(255) NULL,
+            planos_mime VARCHAR(120) NULL,
+            potencia_filas JSON NULL,
+            tipo_iluminacion JSON NULL,
+            puestos_localizada JSON NULL,
+            observaciones TEXT NULL,
+            word_sistema_drive_id VARCHAR(128) NULL,
+            word_sistema_url VARCHAR(512) NULL,
+            pdf_drive_file_id VARCHAR(128) NULL,
+            pdf_nombre VARCHAR(255) NULL,
+            plantilla_origen_drive_id VARCHAR(128) NULL,
+            plantilla_contenido_version INT NOT NULL DEFAULT 0,
+            plantilla_sync JSON NULL,
+            completado TINYINT(1) NOT NULL DEFAULT 0,
+            actualizado_por VARCHAR(120) NULL,
+            creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            actualizado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uk_med_ilu_rec_medicion (medicion_id),
+            CONSTRAINT fk_med_ilu_rec_estudio
+                FOREIGN KEY (medicion_id) REFERENCES \`${TABLA_ESTUDIOS}\` (id)
+                ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    tablaLista = true;
+}
+
+function nodosEstadoDefault() {
+    return {
+        reconocimiento: 'pendiente',
+        medicion: 'bloqueado',
+        informe: 'bloqueado'
+    };
+}
+
+function mapEstudio(row) {
+    if (!row) return null;
+    return {
+        id: row.id,
+        empresaId: row.empresa_id,
+        nombreEmpresa: row.nombre_empresa,
+        anio: row.anio,
+        sumatorio: row.sumatorio,
+        codigoCarpeta: row.codigo_carpeta,
+        driveEmpresaFolderId: row.drive_empresa_folder_id || null,
+        driveEstudioFolderId: row.drive_estudio_folder_id || null,
+        driveRepositorioFolderId: row.drive_repositorio_folder_id || null,
+        nodosEstado: safeJsonParse(row.nodos_estado, nodosEstadoDefault()),
+        activo: !!row.activo,
+        creadoPor: row.creado_por || null,
+        creadoEn: row.creado_en,
+        actualizadoEn: row.actualizado_en
+    };
+}
+
+function normalizarFilaPotencia(fila) {
+    const clave = String(fila?.clave || fila?.areaClave || '').trim();
+    const area = catalog.obtenerPorClave(clave);
+    return {
+        clave,
+        areaTrabajo: area?.areaTrabajo || String(fila?.areaTrabajo || '').trim(),
+        numLamparas: Number(fila?.numLamparas ?? fila?.numeroLamparas ?? 0) || 0,
+        potencia: Number(fila?.potencia ?? 0) || 0
+    };
+}
+
+function normalizarFilaTexto(fila, campoTexto) {
+    const clave = String(fila?.clave || fila?.areaClave || '').trim();
+    const area = catalog.obtenerPorClave(clave);
+    return {
+        clave,
+        areaTrabajo: area?.areaTrabajo || String(fila?.areaTrabajo || '').trim(),
+        [campoTexto]: String(fila?.[campoTexto] || fila?.caracteristicas || fila?.descripcion || '').trim()
+    };
+}
+
+function mapReconocimiento(row) {
+    if (!row) {
+        return {
+            id: null,
+            medicionId: null,
+            planos: null,
+            potenciaFilas: [],
+            tipoIluminacion: [],
+            tareasVisuales: [],
+            puestosLocalizada: [],
+            observaciones: '',
+            wordSistemaDriveId: null,
+            wordSistemaUrl: null,
+            pdfDriveFileId: null,
+            pdfNombre: null,
+            plantillaOrigenDriveId: null,
+            plantillaContenidoVersion: 0,
+            plantillaSync: null,
+            completado: false
+        };
+    }
+    const potenciaFilas = (safeJsonParse(row.potencia_filas, []) || []).map(normalizarFilaPotencia);
+    const tipoIluminacion = (safeJsonParse(row.tipo_iluminacion, []) || []).map((f) =>
+        normalizarFilaTexto(f, 'tipoIluminacion')
+    );
+    const puestosLocalizada = (safeJsonParse(row.puestos_localizada, []) || []).map((f) =>
+        normalizarFilaTexto(f, 'descripcion')
+    );
+    const tareasVisuales = potenciaFilas.map((f) => ({
+        clave: f.clave,
+        areaTrabajo: f.areaTrabajo,
+        tareaVisual: catalog.tareaVisualDeArea(f.clave),
+        luxMinimos: catalog.obtenerPorClave(f.clave)?.luxMinimos || null
+    }));
+    return {
+        id: row.id,
+        medicionId: row.medicion_id,
+        planos: row.planos_drive_file_id
+            ? {
+                driveFileId: row.planos_drive_file_id,
+                nombre: row.planos_nombre || null,
+                mime: row.planos_mime || null
+            }
+            : null,
+        potenciaFilas,
+        tipoIluminacion,
+        tareasVisuales,
+        puestosLocalizada,
+        observaciones: row.observaciones || '',
+        wordSistemaDriveId: row.word_sistema_drive_id || null,
+        wordSistemaUrl: row.word_sistema_url || null,
+        pdfDriveFileId: row.pdf_drive_file_id || null,
+        pdfNombre: row.pdf_nombre || null,
+        plantillaOrigenDriveId: row.plantilla_origen_drive_id || null,
+        plantillaContenidoVersion: Number(row.plantilla_contenido_version || 0),
+        plantillaSync: safeJsonParse(row.plantilla_sync, null),
+        completado: !!row.completado,
+        actualizadoPor: row.actualizado_por || null,
+        actualizadoEn: row.actualizado_en
+    };
+}
+
+async function listarEmpresasConEstudios(pool) {
+    await asegurarTablas(pool);
+    const [empresas] = await pool.query(`
+        SELECT
+            e.empresa_id,
+            e.nombre_empresa,
+            e.rfc,
+            e.estado,
+            e.ciudad,
+            e.logo,
+            (SELECT COUNT(*) FROM \`${TABLA_ESTUDIOS}\` m
+             WHERE m.empresa_id = e.empresa_id AND m.activo = 1) AS estudios_totales
+        FROM empresa e
+        WHERE e.activo = TRUE
+        ORDER BY e.nombre_empresa
+    `);
+    return empresas;
+}
+
+async function listarEstudiosEmpresa(pool, empresaId) {
+    await asegurarTablas(pool);
+    const id = Number(empresaId);
+    const [rows] = await pool.query(
+        `SELECT * FROM \`${TABLA_ESTUDIOS}\`
+         WHERE empresa_id = ? AND activo = 1
+         ORDER BY anio DESC, sumatorio DESC, id DESC`,
+        [id]
+    );
+    return rows.map(mapEstudio);
+}
+
+async function obtenerEstudio(pool, medicionId) {
+    await asegurarTablas(pool);
+    const [rows] = await pool.query(
+        `SELECT * FROM \`${TABLA_ESTUDIOS}\` WHERE id = ? AND activo = 1 LIMIT 1`,
+        [Number(medicionId)]
+    );
+    return mapEstudio(rows[0] || null);
+}
+
+async function obtenerReconocimiento(pool, medicionId) {
+    await asegurarTablas(pool);
+    const [rows] = await pool.query(
+        `SELECT * FROM \`${TABLA_RECONOCIMIENTO}\` WHERE medicion_id = ? LIMIT 1`,
+        [Number(medicionId)]
+    );
+    return mapReconocimiento(rows[0] || null);
+}
+
+async function siguienteSumatorio(pool, empresaId, anio) {
+    const [rows] = await pool.query(
+        `SELECT COALESCE(MAX(sumatorio), 0) AS max_sum
+         FROM \`${TABLA_ESTUDIOS}\`
+         WHERE empresa_id = ? AND anio = ? AND activo = 1`,
+        [Number(empresaId), Number(anio)]
+    );
+    return Number(rows[0]?.max_sum || 0) + 1;
+}
+
+async function crearEstudio(pool, { empresaId, nombreEmpresa, usuario }) {
+    await asegurarTablas(pool);
+    const idEmpresa = Number(empresaId);
+    if (!Number.isInteger(idEmpresa) || idEmpresa <= 0) {
+        const err = new Error('Empresa inválida');
+        err.status = 400;
+        throw err;
+    }
+
+    let nombre = String(nombreEmpresa || '').trim();
+    if (!nombre) {
+        const [emp] = await pool.query(
+            'SELECT nombre_empresa FROM empresa WHERE empresa_id = ? LIMIT 1',
+            [idEmpresa]
+        );
+        nombre = emp[0]?.nombre_empresa || '';
+    }
+    if (!nombre) {
+        const err = new Error('No se encontró el nombre de la empresa');
+        err.status = 404;
+        throw err;
+    }
+
+    const anio = anioActualMexico();
+    const sumatorio = await siguienteSumatorio(pool, idEmpresa, anio);
+    const slug = sanitizarNombreEmpresaCarpeta(nombre);
+    const codigoCarpeta = `SPF25_${slug}_${anio}_${sumatorio}`;
+
+    const [result] = await pool.query(
+        `INSERT INTO \`${TABLA_ESTUDIOS}\`
+         (empresa_id, nombre_empresa, anio, sumatorio, codigo_carpeta, nodos_estado, creado_por)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+            idEmpresa,
+            nombre,
+            anio,
+            sumatorio,
+            codigoCarpeta,
+            JSON.stringify(nodosEstadoDefault()),
+            usuario || null
+        ]
+    );
+
+    await pool.query(
+        `INSERT INTO \`${TABLA_RECONOCIMIENTO}\` (medicion_id, potencia_filas, tipo_iluminacion, puestos_localizada)
+         VALUES (?, '[]', '[]', '[]')`,
+        [result.insertId]
+    );
+
+    return obtenerEstudio(pool, result.insertId);
+}
+
+async function actualizarCarpetasDrive(pool, medicionId, carpetas) {
+    await pool.query(
+        `UPDATE \`${TABLA_ESTUDIOS}\`
+         SET drive_empresa_folder_id = ?,
+             drive_estudio_folder_id = ?,
+             drive_repositorio_folder_id = ?
+         WHERE id = ?`,
+        [
+            carpetas.empresaFolderId || null,
+            carpetas.estudioFolderId || null,
+            carpetas.repositorioFolderId || null,
+            Number(medicionId)
+        ]
+    );
+}
+
+async function guardarReconocimiento(pool, medicionId, payload = {}, usuario = null) {
+    await asegurarTablas(pool);
+    const estudio = await obtenerEstudio(pool, medicionId);
+    if (!estudio) {
+        const err = new Error('Estudio no encontrado');
+        err.status = 404;
+        throw err;
+    }
+
+    const actual = await obtenerReconocimiento(pool, medicionId);
+
+    const potenciaFilas = Array.isArray(payload.potenciaFilas)
+        ? payload.potenciaFilas.map(normalizarFilaPotencia).filter((f) => f.clave)
+        : (actual.potenciaFilas || []);
+
+    // c y e se alinean a las áreas de b
+    const tipoFuente = Array.isArray(payload.tipoIluminacion)
+        ? payload.tipoIluminacion
+        : (actual.tipoIluminacion || []);
+    const puestosFuente = Array.isArray(payload.puestosLocalizada)
+        ? payload.puestosLocalizada
+        : (actual.puestosLocalizada || []);
+
+    const tipoMap = new Map(
+        tipoFuente.map((f) => {
+            const n = normalizarFilaTexto(f, 'tipoIluminacion');
+            return [n.clave, n];
+        })
+    );
+    const puestosMap = new Map(
+        puestosFuente.map((f) => {
+            const n = normalizarFilaTexto(f, 'descripcion');
+            return [n.clave, n];
+        })
+    );
+
+    const tipoIluminacion = potenciaFilas.map((f) => ({
+        clave: f.clave,
+        areaTrabajo: f.areaTrabajo,
+        tipoIluminacion: tipoMap.get(f.clave)?.tipoIluminacion || ''
+    }));
+    const puestosLocalizada = potenciaFilas.map((f) => ({
+        clave: f.clave,
+        areaTrabajo: f.areaTrabajo,
+        descripcion: puestosMap.get(f.clave)?.descripcion || ''
+    }));
+
+    const observaciones = payload.observaciones !== undefined
+        ? String(payload.observaciones || '').trim()
+        : String(actual.observaciones || '').trim();
+    const completado = payload.completado !== undefined
+        ? !!payload.completado
+        : !!actual.completado;
+
+    const planos = payload.planos === null
+        ? { driveFileId: null, nombre: null, mime: null }
+        : {
+            driveFileId: payload.planos?.driveFileId || actual.planos?.driveFileId || null,
+            nombre: payload.planos?.nombre || actual.planos?.nombre || null,
+            mime: payload.planos?.mime || actual.planos?.mime || null
+        };
+
+    await pool.query(
+        `INSERT INTO \`${TABLA_RECONOCIMIENTO}\`
+         (medicion_id, planos_drive_file_id, planos_nombre, planos_mime,
+          potencia_filas, tipo_iluminacion, puestos_localizada, observaciones,
+          completado, actualizado_por)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+            planos_drive_file_id = VALUES(planos_drive_file_id),
+            planos_nombre = VALUES(planos_nombre),
+            planos_mime = VALUES(planos_mime),
+            potencia_filas = VALUES(potencia_filas),
+            tipo_iluminacion = VALUES(tipo_iluminacion),
+            puestos_localizada = VALUES(puestos_localizada),
+            observaciones = VALUES(observaciones),
+            completado = VALUES(completado),
+            actualizado_por = VALUES(actualizado_por)`,
+        [
+            Number(medicionId),
+            planos.driveFileId,
+            planos.nombre,
+            planos.mime,
+            JSON.stringify(potenciaFilas),
+            JSON.stringify(tipoIluminacion),
+            JSON.stringify(puestosLocalizada),
+            observaciones,
+            completado ? 1 : 0,
+            usuario || null
+        ]
+    );
+
+    const nodos = { ...estudio.nodosEstado, reconocimiento: completado ? 'completo' : 'en_proceso' };
+    await pool.query(
+        `UPDATE \`${TABLA_ESTUDIOS}\` SET nodos_estado = ? WHERE id = ?`,
+        [JSON.stringify(nodos), Number(medicionId)]
+    );
+
+    return obtenerReconocimiento(pool, medicionId);
+}
+
+async function persistirMetaWord(pool, medicionId, meta = {}) {
+    await pool.query(
+        `UPDATE \`${TABLA_RECONOCIMIENTO}\`
+         SET word_sistema_drive_id = COALESCE(?, word_sistema_drive_id),
+             word_sistema_url = COALESCE(?, word_sistema_url),
+             pdf_drive_file_id = COALESCE(?, pdf_drive_file_id),
+             pdf_nombre = COALESCE(?, pdf_nombre),
+             plantilla_origen_drive_id = COALESCE(?, plantilla_origen_drive_id),
+             plantilla_contenido_version = COALESCE(?, plantilla_contenido_version),
+             plantilla_sync = COALESCE(?, plantilla_sync)
+         WHERE medicion_id = ?`,
+        [
+            meta.wordSistemaDriveId ?? null,
+            meta.wordSistemaUrl ?? null,
+            meta.pdfDriveFileId ?? null,
+            meta.pdfNombre ?? null,
+            meta.plantillaOrigenDriveId ?? null,
+            meta.plantillaContenidoVersion ?? null,
+            meta.plantillaSync ? JSON.stringify(meta.plantillaSync) : null,
+            Number(medicionId)
+        ]
+    );
+}
+
+module.exports = {
+    asegurarTablas,
+    listarAreas: catalog.listarAreas,
+    listarEmpresasConEstudios,
+    listarEstudiosEmpresa,
+    obtenerEstudio,
+    obtenerReconocimiento,
+    crearEstudio,
+    actualizarCarpetasDrive,
+    guardarReconocimiento,
+    persistirMetaWord,
+    sanitizarNombreEmpresaCarpeta,
+    anioActualMexico,
+    nodosEstadoDefault
+};

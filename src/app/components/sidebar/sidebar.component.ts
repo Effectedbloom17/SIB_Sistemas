@@ -46,6 +46,7 @@ const MENU_GROUPS: { title?: string; paths: string[] }[] = [
     { title: 'Gestión de empresas', paths: ['/mis-empresas', '/empleados-empresa', '/chat-empresas'] },
     { title: 'Mantenimiento', paths: ['/mantenimiento/programa-infraestructura', '/mantenimiento/solicitud'] },
     { title: 'Médicos', paths: ['/programacion-estudios', '/expedientes-medicos', '/audiometria', '/estadisticas-medicas'] },
+    { title: 'Mediciones Ambientales', paths: ['/mediciones-ambientales/estudios-iluminacion'] },
     { title: 'Protección Civil', paths: ['/proteccion-civil/asignacion-pipc', '/proteccion-civil', '/proteccion-civil/control-resolutivos', '/proteccion-civil/historial-pc'] },
     { title: 'Recursos Humanos', paths: ['/recursos-humanos/residentes', '/recursos-humanos/colaboradores', '/recursos-humanos/registros', '/recursos-humanos/riesgos-psicosociales'] },
     { title: 'Seguridad', paths: ['/seguridad/normativas', '/seguridad/asignacion', '/seguridad/gestion'] },
@@ -106,6 +107,7 @@ export const ROUTES: RouteInfo[] = [
     { path: '/sensores', title: 'Sensores', icon: '', iconFa: 'fa-tint', class: '', roles: ['root'] },
     { path: '/ambiental', title: 'Ambiental', icon: '', iconFa: 'fa-tree', class: '', roles: ['root', 'administrador', 'ambiental'] },
     { path: '/control-tramites', title: 'Control de\nTrámites', icon: '', iconFa: 'fa-clipboard-list', class: '', roles: ['root', 'administrador', 'ambiental'] },
+    { path: '/mediciones-ambientales/estudios-iluminacion', title: 'Estudios de\nIluminación', icon: '', iconFa: 'fa-lightbulb', class: '', roles: ['root', 'administrador', 'ambiental'] },
     { path: '/control-oficios', title: 'Control de\nOficios', icon: '', iconFa: 'fa-folder-open', class: '' },
     { path: '/agenda', title: 'Agenda', icon: '', iconFa: 'fa-clipboard-list', class: '', roles: ['root', 'innovacion'] },
     // De momento solo superadministrador (root); reabrir a administrador/innovacion/sgc cuando corresponda

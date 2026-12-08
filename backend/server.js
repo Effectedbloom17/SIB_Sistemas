@@ -1873,6 +1873,15 @@ async function ejecutarMigracionesBiznagaSgc(poolSgc) {
         console.warn(`  [WARN] Tablas ambiental (${DB_NAME_SGC}):`, sgcMigrErr.message);
     }
     try {
+        if (pool?.query) {
+            const medicionesIluminacionService = require('./medicionesIluminacionService');
+            await medicionesIluminacionService.asegurarTablas(pool);
+            startupLog.detail('  Tablas mediciones_iluminacion verificadas en biznaga');
+        }
+    } catch (medIlumErr) {
+        console.warn('  [WARN] Tablas mediciones iluminación (biznaga):', medIlumErr.message);
+    }
+    try {
         const innovacionSignService = require('./innovacionSignService');
         await innovacionSignService.asegurarTablaInnovacionSign(poolSgc);
         const innovacionPriceService = require('./innovacionPriceService');
@@ -5033,6 +5042,21 @@ async function esDriveIdConocido(driveId) {
         console.warn('[DRIVE-WHITELIST] Error en query whitelist:', _e.message);
     }
 
+    // Planos SP-F-25 (estudios de iluminación)
+    if (!conocido) {
+        try {
+            const [rIlu] = await pool.query(
+                `SELECT 1 FROM medicion_iluminacion_reconocimiento
+                 WHERE planos_drive_file_id = ?
+                 LIMIT 1`,
+                [driveId]
+            );
+            if (rIlu && rIlu.length > 0) conocido = true;
+        } catch (_e) {
+            // silenced (tabla puede no existir aún)
+        }
+    }
+
     // Tabla de Protección Civil (BD independiente)
         if (!conocido && poolProteccionCivil) {
         try {
@@ -5379,6 +5403,13 @@ app.get('/api/version', (_req, res) => {
 // AUTENTICACIÓN REQUERIDA — todas las rutas desde aquí
 // =====================================================
 app.use(authMiddleware);
+
+// Mediciones Ambientales · Estudios de Iluminación (después de authMiddleware)
+const { registrarRutasMedicionesIluminacion } = require('./medicionesIluminacionRoutes');
+registrarRutasMedicionesIluminacion(app, {
+    getPool: () => pool,
+    requireAdminOrAmbiental
+});
 
 const createCorreoRoutes = require('./correoRoutes');
 
