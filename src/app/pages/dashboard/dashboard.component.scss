@@ -1643,6 +1643,17 @@ $bg-light: #f7fafc;
 
 :host ::ng-deep .header-bg-image { overflow: visible !important; }
 
+// Solo en vista PIPC activos: overlay con el naranja de la ficha PIPC
+// (#c45f2c → #d97248 → #e8956d). Panel de Control conserva el verde global.
+.dash-hero.header-bg-image.dash-hero--pipc::before {
+  background: linear-gradient(
+    135deg,
+    rgba(196, 95, 44, 0.78) 0%,
+    rgba(217, 114, 72, 0.70) 55%,
+    rgba(232, 149, 109, 0.62) 100%
+  );
+}
+
 .dash-panel {
   position: relative;
   z-index: 10;

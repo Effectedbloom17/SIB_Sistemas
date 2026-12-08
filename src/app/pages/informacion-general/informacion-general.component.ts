@@ -223,6 +223,7 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
   private entregaVistaObjectUrl = '';
   entregaFirmaPixelada = '';
   entregaFirmaPaquete: Spf03FirmaPaquete | null = null;
+  entregaFirmaPendienteLocal = false;
   @ViewChild('spf03Lienzo') spf03Lienzo?: ElementRef<HTMLCanvasElement>;
   private trazoFirmaActivo = false;
   private ultimoPuntoFirma: { x: number; y: number } | null = null;
@@ -231,6 +232,10 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
   private cursosEmpresaEntregaDocCargando: Promise<void> | null = null;
   private readonly entregaDocDescripcion = 'entrega_documentos_spf03_firmado';
   private readonly entregaDocTipo = 'otro';
+  private entregaPdfProgressTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly spf03OnlineHandler = () => {
+    void this.sincronizarFirmaPendienteEntrega();
+  };
 
   private readonly categoriasHistorial: HistorialCategoria[] = [
     {
@@ -399,6 +404,9 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     this.generarAnosFiltro();
     this.cargarDocumentos();
     this.cambiarVista(this.vistaInicial);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.spf03OnlineHandler);
+    }
   }
   get documentosPrincipales(): Documento[] {
     return this.obtenerDocumentosPrincipalesUnicos();
@@ -4410,11 +4418,14 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
           this.aplicarEntregaInteractiva(res.datos);
         }
         this.aplicarFirmaEntrega(res?.firma);
+        this.aplicarFirmaPendienteLocalSiCorresponde(programadoId, !!res?.firma?.tieneFirma);
         this.entregaInteractivaCargando = false;
         this.entregaInteractivaAutosizeTick += 1;
         this.sincronizarLienzoFirma();
+        void this.sincronizarFirmaPendienteEntrega(programadoId);
       },
       error: () => {
+        this.aplicarFirmaPendienteLocalSiCorresponde(programadoId, false);
         this.entregaInteractivaCargando = false;
         this.entregaInteractivaAutosizeTick += 1;
         this.sincronizarLienzoFirma();
@@ -4493,13 +4504,19 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     }
 
     this.entregaInteractivaGenerando = true;
+    this.abrirProgresoPdfEntrega();
     try {
       const pdf = await firstValueFrom(this.backendService.vistaPdfEntregaDocumentos(
         this.cursoSeleccionado.programado_id,
         { ...this.payloadEntregaInteractiva(), firmaPng }
       ));
+      this.cerrarProgresoPdfEntrega(100, 'Abriendo impresión…');
+      await new Promise((r) => setTimeout(r, 280));
+      Swal.close();
       lanzarImpresionEnSistema(pdf);
     } catch {
+      this.detenerProgresoPdfEntrega();
+      Swal.close();
       await Swal.fire({
         title: 'No se pudo generar',
         text: 'No se pudo armar el PDF en este navegador.',
@@ -4524,6 +4541,21 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const sinRed = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (sinRed) {
+      const usuarioId = Number(this.authService.getUsuarioId() || 0);
+      const guardada = await recuperarClaveFirma(usuarioId);
+      if (!guardada) {
+        await Swal.fire({
+          title: 'Sin conexión',
+          text: 'Para firmar sin internet este dispositivo debe recordar tu contraseña de firmas. Conéctate o autoriza una vez con red.',
+          icon: 'info',
+          confirmButtonColor: '#38512F'
+        });
+        return;
+      }
+    }
+
     const password = await this.claveFirmaEntregaValida(true);
     if (!password) return;
 
@@ -4541,22 +4573,61 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
       const paquete = await cifrarFirma(bytes, password);
       const pixelada = pixelarLienzoFirma(lienzo);
       const programadoId = this.cursoSeleccionado.programado_id;
-      const res: any = await firstValueFrom(this.backendService.autorizarFirmaEntregaDocumentos(programadoId, {
+      const payload = {
         ...this.payloadEntregaInteractiva(),
         ...paquete,
         pixelada
-      }));
-      this.aplicarFirmaEntrega(res?.firma || { tieneFirma: true, pixelada, paquete });
-      this.entregaFirmaEditando = false;
-      this.entregaLienzoListo = false;
-      await Swal.fire({
-        title: 'Firma autorizada',
-        text: 'Quedó cifrada con tu contraseña de firmas. En pantalla se muestra pixelada.',
-        icon: 'success',
-        confirmButtonColor: '#38512F',
-        timer: 1800,
-        showConfirmButton: false
-      });
+      };
+
+      if (sinRed) {
+        this.guardarFirmaPendienteLocal(programadoId, payload);
+        this.aplicarFirmaEntrega({ tieneFirma: true, pixelada, paquete });
+        this.entregaFirmaPendienteLocal = true;
+        this.entregaFirmaEditando = false;
+        this.entregaLienzoListo = false;
+        await Swal.fire({
+          title: 'Firma en este dispositivo',
+          text: 'Quedó cifrada en local. Al recuperar internet se subirá sola.',
+          icon: 'success',
+          confirmButtonColor: '#38512F',
+          timer: 2200,
+          showConfirmButton: false
+        });
+        return;
+      }
+
+      try {
+        const res: any = await firstValueFrom(this.backendService.autorizarFirmaEntregaDocumentos(programadoId, payload));
+        this.borrarFirmaPendienteLocal(programadoId);
+        this.entregaFirmaPendienteLocal = false;
+        this.aplicarFirmaEntrega(res?.firma || { tieneFirma: true, pixelada, paquete });
+        this.entregaFirmaEditando = false;
+        this.entregaLienzoListo = false;
+        await Swal.fire({
+          title: 'Firma autorizada',
+          text: 'Quedó cifrada con tu contraseña de firmas. En pantalla se muestra pixelada.',
+          icon: 'success',
+          confirmButtonColor: '#38512F',
+          timer: 1800,
+          showConfirmButton: false
+        });
+      } catch (err: any) {
+        if (this.esErrorDeRed(err)) {
+          this.guardarFirmaPendienteLocal(programadoId, payload);
+          this.aplicarFirmaEntrega({ tieneFirma: true, pixelada, paquete });
+          this.entregaFirmaPendienteLocal = true;
+          this.entregaFirmaEditando = false;
+          this.entregaLienzoListo = false;
+          await Swal.fire({
+            title: 'Firma en este dispositivo',
+            text: 'No hubo respuesta del servidor. Quedó en local y se subirá al recuperar la conexión.',
+            icon: 'warning',
+            confirmButtonColor: '#38512F'
+          });
+          return;
+        }
+        throw err;
+      }
     } catch (err: any) {
       await Swal.fire({
         title: 'No se pudo autorizar',
@@ -4897,10 +4968,261 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
+  private claveFirmaPendienteLocal(programadoId: number): string {
+    return `spf03-firma-pendiente-${programadoId}`;
+  }
+
+  private leerFirmaPendienteLocal(programadoId: number): any | null {
+    try {
+      const raw = localStorage.getItem(this.claveFirmaPendienteLocal(programadoId));
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (!data?.cifrado || !data?.pixelada) return null;
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
+  private guardarFirmaPendienteLocal(programadoId: number, payload: any): void {
+    try {
+      localStorage.setItem(this.claveFirmaPendienteLocal(programadoId), JSON.stringify({
+        programadoId,
+        guardadoEn: Date.now(),
+        nombreEmpresa: payload.nombreEmpresa,
+        fechaEntrega: payload.fechaEntrega,
+        personaEntrega: payload.personaEntrega,
+        personaRecibe: payload.personaRecibe,
+        observaciones: payload.observaciones,
+        items: payload.items,
+        cifrado: payload.cifrado,
+        salt: payload.salt,
+        iv: payload.iv,
+        iteraciones: payload.iteraciones,
+        pixelada: String(payload.pixelada || '').replace(/^data:image\/png;base64,/, '')
+      }));
+    } catch {
+      /* quota / private mode */
+    }
+  }
+
+  private borrarFirmaPendienteLocal(programadoId: number): void {
+    try {
+      localStorage.removeItem(this.claveFirmaPendienteLocal(programadoId));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private aplicarFirmaPendienteLocalSiCorresponde(programadoId: number, servidorTieneFirma: boolean): void {
+    if (servidorTieneFirma) {
+      this.borrarFirmaPendienteLocal(programadoId);
+      this.entregaFirmaPendienteLocal = false;
+      return;
+    }
+    const pendiente = this.leerFirmaPendienteLocal(programadoId);
+    if (!pendiente) {
+      this.entregaFirmaPendienteLocal = false;
+      return;
+    }
+    if (pendiente.personaRecibe || pendiente.items) {
+      this.aplicarEntregaInteractiva(pendiente);
+    }
+    this.aplicarFirmaEntrega({
+      tieneFirma: true,
+      pixelada: pendiente.pixelada,
+      paquete: {
+        cifrado: pendiente.cifrado,
+        salt: pendiente.salt,
+        iv: pendiente.iv,
+        iteraciones: pendiente.iteraciones
+      }
+    });
+    this.entregaFirmaPendienteLocal = true;
+  }
+
+  private async sincronizarFirmaPendienteEntrega(programadoIdForzado?: number): Promise<void> {
+    if (!this.esPerfilAdmin) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const programadoId = Number(programadoIdForzado || this.cursoSeleccionado?.programado_id || 0);
+    if (!programadoId) return;
+    const pendiente = this.leerFirmaPendienteLocal(programadoId);
+    if (!pendiente) return;
+    try {
+      const res: any = await firstValueFrom(this.backendService.autorizarFirmaEntregaDocumentos(programadoId, {
+        nombreEmpresa: pendiente.nombreEmpresa,
+        fechaEntrega: pendiente.fechaEntrega,
+        personaEntrega: pendiente.personaEntrega,
+        personaRecibe: pendiente.personaRecibe,
+        observaciones: pendiente.observaciones,
+        items: pendiente.items,
+        cifrado: pendiente.cifrado,
+        salt: pendiente.salt,
+        iv: pendiente.iv,
+        iteraciones: pendiente.iteraciones,
+        pixelada: pendiente.pixelada
+      }));
+      this.borrarFirmaPendienteLocal(programadoId);
+      this.entregaFirmaPendienteLocal = false;
+      if (this.cursoSeleccionado?.programado_id === programadoId) {
+        this.aplicarFirmaEntrega(res?.firma || {
+          tieneFirma: true,
+          pixelada: pendiente.pixelada,
+          paquete: {
+            cifrado: pendiente.cifrado,
+            salt: pendiente.salt,
+            iv: pendiente.iv,
+            iteraciones: pendiente.iteraciones
+          }
+        });
+      }
+    } catch {
+      /* se reintenta en el próximo online */
+    }
+  }
+
+  private esErrorDeRed(err: any): boolean {
+    if (!err) return false;
+    if (err.status === 0) return true;
+    const msg = String(err?.message || err?.name || '').toLowerCase();
+    return msg.includes('network') || msg.includes('failed to fetch') || msg.includes('timeout');
+  }
+
+  private abrirProgresoPdfEntrega(): void {
+    this.detenerProgresoPdfEntrega();
+    let pct = 4;
+    const etapas = [
+      { min: 0, key: 'guardar', msg: 'Guardando datos del formato…' },
+      { min: 18, key: 'plantilla', msg: 'Preparando la plantilla SP-F-03…' },
+      { min: 42, key: 'formato', msg: 'Rellenando materiales y observaciones…' },
+      { min: 68, key: 'pdf', msg: 'Exportando el documento PDF…' },
+      { min: 90, key: 'fin', msg: 'Finalizando…' }
+    ];
+    const mensajeDe = (valor: number) => {
+      let actual = etapas[0];
+      for (const e of etapas) {
+        if (valor >= e.min) actual = e;
+      }
+      return actual;
+    };
+    const pintar = (valor: number, msgOverride?: string) => {
+      const etapa = mensajeDe(valor);
+      const bar = document.getElementById('spf03-pdf-bar');
+      const fill = document.getElementById('spf03-pdf-fill');
+      const label = document.getElementById('spf03-pdf-msg');
+      const pctLabel = document.getElementById('spf03-pdf-pct');
+      const ring = document.getElementById('spf03-pdf-ring');
+      if (bar) bar.style.width = `${valor}%`;
+      if (fill) fill.style.width = `${valor}%`;
+      if (label) label.textContent = msgOverride || etapa.msg;
+      if (pctLabel) pctLabel.textContent = `${Math.round(valor)}%`;
+      if (ring) {
+        const deg = Math.round((valor / 100) * 360);
+        ring.style.background = `conic-gradient(#38512F ${deg}deg, #f1f5f9 ${deg}deg)`;
+      }
+      document.querySelectorAll('[data-spf03-pdf-step]').forEach((nodo) => {
+        const el = nodo as HTMLElement;
+        const key = el.getAttribute('data-spf03-pdf-step') || '';
+        const idx = etapas.findIndex((e) => e.key === key);
+        const actualIdx = etapas.findIndex((e) => e.key === etapa.key);
+        el.classList.toggle('is-done', idx >= 0 && idx < actualIdx);
+        el.classList.toggle('is-active', key === etapa.key);
+      });
+    };
+
+    Swal.fire({
+      title: '',
+      html: `
+        <div class="spf03-pdf">
+          <div class="spf03-pdf__hero">
+            <div class="spf03-pdf__ring-wrap">
+              <div id="spf03-pdf-ring" class="spf03-pdf__ring"></div>
+              <div class="spf03-pdf__ring-core">
+                <i class="fas fa-file-pdf" aria-hidden="true"></i>
+              </div>
+            </div>
+            <div class="spf03-pdf__titles">
+              <span class="spf03-pdf__eyebrow">Capacitación · SP-F-03</span>
+              <strong>Generando PDF</strong>
+              <p id="spf03-pdf-msg">Guardando datos del formato…</p>
+            </div>
+          </div>
+
+          <div class="spf03-pdf__meter">
+            <div class="spf03-pdf__track">
+              <div id="spf03-pdf-bar" class="spf03-pdf__bar" style="width:4%"></div>
+              <div id="spf03-pdf-fill" class="spf03-pdf__glow" style="width:4%"></div>
+            </div>
+            <div class="spf03-pdf__meta">
+              <span>Progreso</span>
+              <b id="spf03-pdf-pct">4%</b>
+            </div>
+          </div>
+
+          <ol class="spf03-pdf__steps">
+            <li data-spf03-pdf-step="guardar" class="is-active"><i class="fas fa-database"></i><span>Guardar</span></li>
+            <li data-spf03-pdf-step="plantilla"><i class="fas fa-copy"></i><span>Plantilla</span></li>
+            <li data-spf03-pdf-step="formato"><i class="fas fa-magic"></i><span>Formato</span></li>
+            <li data-spf03-pdf-step="pdf"><i class="fas fa-file-pdf"></i><span>PDF</span></li>
+            <li data-spf03-pdf-step="fin"><i class="fas fa-check"></i><span>Listo</span></li>
+          </ol>
+        </div>
+      `,
+      customClass: {
+        popup: 'spf03-pdf-swal',
+        htmlContainer: 'spf03-pdf-swal__html'
+      },
+      width: 460,
+      padding: '1.15rem 1.2rem 1.25rem',
+      background: '#fff',
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      showConfirmButton: false,
+      didOpen: () => {
+        pintar(pct);
+        this.entregaPdfProgressTimer = setInterval(() => {
+          const paso = pct < 40 ? 3.4 : pct < 70 ? 2.3 : 1.15;
+          pct = Math.min(94, pct + paso);
+          pintar(pct);
+        }, 420);
+      }
+    });
+  }
+
+  private cerrarProgresoPdfEntrega(pct = 100, msg = 'Listo'): void {
+    this.detenerProgresoPdfEntrega();
+    const bar = document.getElementById('spf03-pdf-bar');
+    const fill = document.getElementById('spf03-pdf-fill');
+    const label = document.getElementById('spf03-pdf-msg');
+    const pctLabel = document.getElementById('spf03-pdf-pct');
+    const ring = document.getElementById('spf03-pdf-ring');
+    if (bar) bar.style.width = `${pct}%`;
+    if (fill) fill.style.width = `${pct}%`;
+    if (label) label.textContent = msg;
+    if (pctLabel) pctLabel.textContent = `${Math.round(pct)}%`;
+    if (ring) ring.style.background = 'conic-gradient(#16a34a 360deg, #f1f5f9 360deg)';
+    document.querySelectorAll('[data-spf03-pdf-step]').forEach((nodo) => {
+      const el = nodo as HTMLElement;
+      el.classList.add('is-done');
+      el.classList.remove('is-active');
+    });
+  }
+
+  private detenerProgresoPdfEntrega(): void {
+    if (this.entregaPdfProgressTimer) {
+      clearInterval(this.entregaPdfProgressTimer);
+      this.entregaPdfProgressTimer = null;
+    }
+  }
+
   ngOnDestroy() {
     this.destruirEncuestaPieCharts();
     this.cerrarVisorHistorial();
     this.cerrarEditorDocumentoWord();
+    this.detenerProgresoPdfEntrega();
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.spf03OnlineHandler);
+    }
     if (this.mostrarFormatoInteractivoEntrega) {
       document.body.style.overflow = '';
     }

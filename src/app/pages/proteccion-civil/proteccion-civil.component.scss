@@ -3045,10 +3045,14 @@ $text-muted: #8898aa;
 
 .pc-ops-workflow-layout {
   display: grid;
-  grid-template-columns: minmax(240px, 320px) 1fr;
+  grid-template-columns: minmax(300px, 380px) 1fr;
   gap: 1.25rem;
   align-items: stretch;
   min-height: 420px;
+
+  @media (max-width: 1200px) {
+    grid-template-columns: minmax(280px, 340px) 1fr;
+  }
 
   @media (max-width: 991px) {
     grid-template-columns: 1fr;
@@ -3061,6 +3065,9 @@ $text-muted: #8898aa;
   border-radius: 12px;
   padding: 1rem 1.1rem;
   background: #fff;
+  min-width: 0;
+  container-type: inline-size;
+  container-name: pc-ops-sidebar;
 }
 
 .pc-ops-workflow-file-actions {
@@ -3597,32 +3604,50 @@ $text-muted: #8898aa;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
-    flex-wrap: wrap;
+    gap: 0.6rem;
+    flex-wrap: nowrap;
     margin-bottom: 0.75rem;
+    width: 100%;
+    min-width: 0;
+
+    .pc-ops-field-label {
+      flex: 1 1 0;
+      min-width: 0;
+      margin-bottom: 0;
+      font-size: clamp(0.66rem, 0.58rem + 0.35cqi, 0.74rem);
+      letter-spacing: 0.02em;
+      line-height: 1.25;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 }
 
 .pc-ops-origen-toggle {
   display: inline-flex;
-  gap: 0.2rem;
-  padding: 0.15rem;
+  gap: 0.18rem;
+  padding: 0.14rem;
   border-radius: 999px;
   background: #f5f0eb;
   border: 1px solid #efe4dc;
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  margin-left: auto;
+  max-width: 100%;
 
   &__btn {
     border: none;
     background: transparent;
     color: #8898aa;
-    font-size: 0.68rem;
+    font-size: clamp(0.6rem, 0.52rem + 0.35cqi, 0.7rem);
     font-weight: 700;
     letter-spacing: 0.02em;
     text-transform: uppercase;
-    padding: 0.28rem 0.7rem;
+    padding: clamp(0.2rem, 0.14rem + 0.2cqi, 0.28rem) clamp(0.48rem, 0.35rem + 0.45cqi, 0.72rem);
     border-radius: 999px;
     cursor: pointer;
+    white-space: nowrap;
+    line-height: 1.25;
     transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 
     &:hover:not(:disabled) {
@@ -3640,6 +3665,42 @@ $text-muted: #8898aa;
       opacity: 0.45;
       cursor: not-allowed;
     }
+  }
+}
+
+// Compacto solo cuando el panel es estrecho; en móvil (panel completo) se ve normal
+@container pc-ops-sidebar (max-width: 320px) {
+  .pc-ops-pipc-block__head {
+    gap: 0.4rem;
+
+    .pc-ops-field-label {
+      font-size: 0.64rem;
+    }
+  }
+
+  .pc-ops-origen-toggle {
+    gap: 0.1rem;
+    padding: 0.1rem;
+
+    &__btn {
+      font-size: 0.58rem;
+      letter-spacing: 0;
+      padding: 0.18rem 0.42rem;
+    }
+  }
+}
+
+@container pc-ops-sidebar (max-width: 260px) {
+  .pc-ops-pipc-block__head {
+    flex-wrap: wrap;
+
+    .pc-ops-field-label {
+      flex: 1 1 calc(100% - 8rem);
+    }
+  }
+
+  .pc-ops-origen-toggle {
+    margin-left: auto;
   }
 }
 

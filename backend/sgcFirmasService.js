@@ -100,7 +100,8 @@ function normalizarTexto(valor, maxLen = 500) {
     return texto.slice(0, maxLen);
 }
 
-const CARPETA_FIRMAS_DRIVE = '12tzd8TTGhSzTWFD0EjbQVUJRxbbyhqQn';
+/** Carpeta de Drive donde viven los binarios cifrados de las firmas. */
+const CARPETA_FIRMAS_DRIVE = '1yaYL9-tnOQsGZBy-kJ5fXKAqSWeggS0J';
 
 function sanitizarRutaDocumento(ruta) {
     const raw = String(ruta || '').trim();
@@ -1816,5 +1817,6 @@ module.exports = {
     estadoSolicitudDesdeFirmantes,
     validarAsignacion,
     sanitizarRutaDocumento,
-    ZONAS_SEMILLA
+    ZONAS_SEMILLA,
+    CARPETA_FIRMAS_DRIVE
 };

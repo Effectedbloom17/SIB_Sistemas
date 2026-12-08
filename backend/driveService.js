@@ -11176,22 +11176,33 @@ async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
     ).filter((item) => !!item).slice(0, 20);
     const itemsParaTabla = itemsMateriales.length ? itemsMateriales : [' '];
 
-    // Compactar observaciones: la plantilla trae varios renglones vacíos que empujan la firma a la 2.ª hoja.
-    for (let i = 0; i < bodyContent.length; i++) {
-        const element = bodyContent[i];
-        if (!element?.paragraph) continue;
-        const texto = normalizarTexto(extraerTextoParrafo(element.paragraph));
-        if (!texto.startsWith('observaciones')) continue;
-        for (let j = i + 1; j < bodyContent.length; j++) {
-            const siguiente = bodyContent[j];
-            if (!siguiente?.table?.tableRows?.length) continue;
-            const celda = siguiente.table.tableRows[0]?.tableCells?.[0] || null;
-            encolarTextoCelda(celda, String(datos.observaciones || '').trim() || ' ', { permitirVacio: true });
+    // Observaciones: preferir token {{texto}} para conservar el alto de la caja.
+    const obsValor = String(datos.observaciones || '').trim() || ' ';
+    const tokenTexto = localizarTokenEntregaSpf03(bodyContent, '{{texto}}');
+    if (tokenTexto) {
+        remplazos.push({
+            startIndex: tokenTexto.startIndex,
+            endIndex: tokenTexto.endIndex,
+            text: obsValor
+        });
+    } else {
+        for (let i = 0; i < bodyContent.length; i++) {
+            const element = bodyContent[i];
+            if (!element?.paragraph) continue;
+            const texto = normalizarTexto(extraerTextoParrafo(element.paragraph));
+            if (!texto.startsWith('observaciones')) continue;
+            for (let j = i + 1; j < bodyContent.length; j++) {
+                const siguiente = bodyContent[j];
+                if (!siguiente?.table?.tableRows?.length) continue;
+                const celda = siguiente.table.tableRows[0]?.tableCells?.[0] || null;
+                encolarTextoCelda(celda, obsValor, { permitirVacio: true });
+                break;
+            }
             break;
         }
-        break;
     }
 
+    // Nombre de quien recibe: debajo de la firma (línea de guiones / párrafo previo a la leyenda).
     const personaRecibe = String(datos.personaRecibe || '').trim();
     if (personaRecibe) {
         const needleRecibe = normalizarTexto('nombre y firma de la persona que recibe');
@@ -11205,6 +11216,8 @@ async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
                 if (!previo?.paragraph) continue;
                 const textoPrevio = extraerTextoParrafo(previo.paragraph).trim();
                 if (!textoPrevio) continue;
+                // No pisar el marcador de firma; usar la línea de guiones / nombre.
+                if (/^\{\{\s*firma\s*\}\}$/i.test(textoPrevio)) continue;
                 const startIndex = Number(previo.startIndex);
                 const endIndex = Number(previo.endIndex) - 1;
                 if (endIndex > startIndex) {
@@ -11249,6 +11262,7 @@ async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
     // 5) Tras el primer llenado, los índices se mueven: se localiza de nuevo la tabla
     // y solo se dejan las filas con material capturado en plataforma.
     await ajustarFilasMaterialesEntrega(docsApi, documentId, itemsParaTabla);
+    await centrarObservacionesEntrega(docsApi, documentId);
 
     // 6) Obtener metadata final para respuesta
     const finalInfo = await drive.files.get({
@@ -11264,6 +11278,135 @@ async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
         webContentLink: finalInfo?.data?.webContentLink || null,
         editorUrl: `https://docs.google.com/document/d/${documentId}/edit`
     };
+}
+
+/**
+ * Busca un token literal (p. ej. {{texto}}, {{firma}}) en párrafos o celdas
+ * y devuelve el rango de caracteres a reemplazar.
+ */
+function localizarTokenEntregaSpf03(body = [], token = '') {
+    const needle = String(token || '');
+    if (!needle) return null;
+
+    const buscarEnElementos = (elements = []) => {
+        let acumulado = '';
+        let startAbs = null;
+        for (const el of (Array.isArray(elements) ? elements : [])) {
+            const contenido = String(el?.textRun?.content || '');
+            if (!contenido) continue;
+            const base = Number(el?.startIndex);
+            if (!Number.isFinite(base)) continue;
+            const idxRel = contenido.indexOf(needle);
+            if (idxRel >= 0) {
+                return {
+                    startIndex: base + idxRel,
+                    endIndex: base + idxRel + needle.length
+                };
+            }
+            if (startAbs == null) startAbs = base;
+            acumulado += contenido;
+        }
+        const idx = acumulado.indexOf(needle);
+        if (idx < 0 || startAbs == null) return null;
+        return {
+            startIndex: startAbs + idx,
+            endIndex: startAbs + idx + needle.length
+        };
+    };
+
+    for (const element of (Array.isArray(body) ? body : [])) {
+        if (element?.paragraph?.elements) {
+            const hallado = buscarEnElementos(element.paragraph.elements);
+            if (hallado) return hallado;
+        }
+        if (!element?.table?.tableRows) continue;
+        for (const row of element.table.tableRows) {
+            for (const cell of (row?.tableCells || [])) {
+                for (const block of (cell?.content || [])) {
+                    if (!block?.paragraph?.elements) continue;
+                    const hallado = buscarEnElementos(block.paragraph.elements);
+                    if (hallado) return hallado;
+                }
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * El texto de la caja de observaciones queda centrado, en horizontal y en vertical.
+ */
+async function centrarObservacionesEntrega(docsApi, documentId) {
+    const doc = await docsApi.documents.get({ documentId });
+    const body = Array.isArray(doc?.data?.body?.content) ? doc.data.body.content : [];
+    let tabla = null;
+
+    for (let i = 0; i < body.length; i += 1) {
+        const element = body[i];
+        if (!element?.paragraph) continue;
+        const crudo = (element.paragraph.elements || [])
+            .map((el) => String(el?.textRun?.content || ''))
+            .join('');
+        const texto = crudo
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, ' ')
+            .trim();
+        if (!texto.startsWith('observaciones')) continue;
+        for (let j = i + 1; j < body.length; j += 1) {
+            if (body[j]?.table?.tableRows?.length) {
+                tabla = body[j];
+                break;
+            }
+        }
+        break;
+    }
+
+    if (!tabla?.table?.tableRows) return;
+
+    const tableStart = Number(tabla.startIndex);
+    if (!Number.isFinite(tableStart)) return;
+
+    const requests = [];
+    tabla.table.tableRows.forEach((row, rowIndex) => {
+        (row?.tableCells || []).forEach((cell, columnIndex) => {
+            requests.push({
+                updateTableCellStyle: {
+                    tableRange: {
+                        tableCellLocation: {
+                            tableStartLocation: { index: tableStart },
+                            rowIndex,
+                            columnIndex
+                        },
+                        rowSpan: 1,
+                        columnSpan: 1
+                    },
+                    tableCellStyle: { contentAlignment: 'MIDDLE' },
+                    fields: 'contentAlignment'
+                }
+            });
+            for (const block of (cell?.content || [])) {
+                if (!block?.paragraph) continue;
+                const startIndex = Number(block.startIndex);
+                const endIndex = Number(block.endIndex);
+                if (!Number.isFinite(startIndex) || !Number.isFinite(endIndex) || endIndex <= startIndex) continue;
+                requests.push({
+                    updateParagraphStyle: {
+                        range: { startIndex, endIndex },
+                        paragraphStyle: { alignment: 'CENTER' },
+                        fields: 'alignment'
+                    }
+                });
+            }
+        });
+    });
+
+    if (!requests.length) return;
+    await docsApi.documents.batchUpdate({
+        documentId,
+        requestBody: { requests }
+    });
 }
 
 function localizarTablaMaterialesEntrega(body = []) {
@@ -11439,50 +11582,57 @@ async function insertarFirmaEnEntregaDocumentos(documentId, imageUrl) {
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase();
-    let index = null;
-    let endLinea = null;
-    for (let i = 0; i < body.length; i += 1) {
-        const element = body[i];
-        if (!element?.paragraph?.elements) continue;
-        const texto = element.paragraph.elements.map((el) => String(el?.textRun?.content || '')).join('');
-        if (!normalizar(texto).includes('nombre y firma de la persona que recibe')) continue;
-        for (let j = i - 1; j >= 0; j -= 1) {
-            if (body[j]?.paragraph && Number.isFinite(Number(body[j].startIndex))) {
-                index = Number(body[j].startIndex);
-                endLinea = Number(body[j].endIndex) - 1;
-                break;
+
+    // Preferir marcador {{firma}} de la plantilla nueva.
+    const tokenFirma = localizarTokenEntregaSpf03(body, '{{firma}}');
+    let index = tokenFirma ? Number(tokenFirma.startIndex) : null;
+    let endToken = tokenFirma ? Number(tokenFirma.endIndex) : null;
+
+    if (!Number.isFinite(index)) {
+        let endLinea = null;
+        for (let i = 0; i < body.length; i += 1) {
+            const element = body[i];
+            if (!element?.paragraph?.elements) continue;
+            const texto = element.paragraph.elements.map((el) => String(el?.textRun?.content || '')).join('');
+            if (!normalizar(texto).includes('nombre y firma de la persona que recibe')) continue;
+            for (let j = i - 1; j >= 0; j -= 1) {
+                if (body[j]?.paragraph && Number.isFinite(Number(body[j].startIndex))) {
+                    const previoTxt = (body[j].paragraph.elements || [])
+                        .map((el) => String(el?.textRun?.content || '')).join('').trim();
+                    // Evitar borrar el nombre ya escrito en la línea de guiones.
+                    if (previoTxt && !/^_+$/.test(previoTxt) && !/\{\{\s*firma\s*\}\}/i.test(previoTxt)) {
+                        continue;
+                    }
+                    index = Number(body[j].startIndex);
+                    endLinea = Number(body[j].endIndex) - 1;
+                    break;
+                }
             }
+            if (!Number.isFinite(index)) index = Number(element.startIndex);
+            endToken = endLinea;
+            break;
         }
-        if (!Number.isFinite(index)) index = Number(element.startIndex);
-        break;
     }
+
     if (!Number.isFinite(index)) return;
     const requests = [];
-    if (Number.isFinite(endLinea) && endLinea > index) {
+    if (Number.isFinite(endToken) && endToken > index) {
         requests.push({
             deleteContentRange: {
-                range: { startIndex: index, endIndex: endLinea }
+                range: { startIndex: index, endIndex: endToken }
             }
         });
     }
-    requests.push(
-        {
-            insertInlineImage: {
-                location: { index },
-                uri: imageUrl,
-                objectSize: {
-                    height: { magnitude: 36, unit: 'PT' },
-                    width: { magnitude: 120, unit: 'PT' }
-                }
-            }
-        },
-        {
-            insertText: {
-                location: { index: index + 1 },
-                text: '\n'
+    requests.push({
+        insertInlineImage: {
+            location: { index },
+            uri: imageUrl,
+            objectSize: {
+                height: { magnitude: 36, unit: 'PT' },
+                width: { magnitude: 120, unit: 'PT' }
             }
         }
-    );
+    });
     await docsApi.documents.batchUpdate({
         documentId,
         requestBody: { requests }
