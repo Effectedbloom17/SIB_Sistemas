@@ -20159,7 +20159,91 @@ async function asegurarTablaEntregaInteractiva() {
             actualizado_en DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    entregaInteractivaTableChecked = true;
+    const [cols] = await pool.query(
+        `SELECT 1 AS ok
+         FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'entrega_documentos_spf03_firma'
+           AND COLUMN_NAME = 'cifrado_drive_id'
+         LIMIT 1`
+    );
+    if (!cols?.length) {
+        await pool.query(
+            `ALTER TABLE entrega_documentos_spf03_firma
+             ADD COLUMN cifrado_drive_id VARCHAR(128) NOT NULL DEFAULT '' AFTER iteraciones`
+        );
+    }
+    const alDia = await migrarCifradosEntregaPendientes();
+    if (alDia) entregaInteractivaTableChecked = true;
+}
+
+async function migrarCifradosEntregaPendientes() {
+    const [filas] = await pool.query(
+        `SELECT programado_id, cifrado, cifrado_drive_id
+         FROM entrega_documentos_spf03_firma
+         WHERE cifrado IS NOT NULL AND cifrado <> ''`
+    );
+    let alDia = true;
+    for (const fila of filas || []) {
+        try {
+            await migrarCifradoEntregaSiHaceFalta(fila.programado_id, fila);
+        } catch (error) {
+            alDia = false;
+            console.warn(`[WARN] La firma cifrada del curso ${fila.programado_id} sigue en la base:`, error.message);
+        }
+    }
+    return alDia;
+}
+
+function carpetaFirmasCifradas() {
+    return require('./sgcFirmasService').CARPETA_FIRMAS_DRIVE;
+}
+
+async function subirCifradoFirmaDrive(nombre, cifradoB64) {
+    const buffer = Buffer.from(String(cifradoB64 || ''), 'base64');
+    if (!buffer.length) {
+        throw new Error('La firma cifrada está vacía.');
+    }
+    const subido = await driveService.subirArchivoPrivado(
+        buffer,
+        nombre,
+        'application/octet-stream',
+        carpetaFirmasCifradas()
+    );
+    const fileId = String(subido?.id || '').trim();
+    if (!fileId) {
+        throw new Error('Drive no devolvió el archivo cifrado.');
+    }
+    return fileId;
+}
+
+async function leerCifradoFirmaDrive(row) {
+    const legado = String(row?.cifrado || '').trim();
+    if (legado) return legado;
+    const driveId = String(row?.cifrado_drive_id || '').trim();
+    if (!driveId) return '';
+    const buffer = await driveService.descargarArchivo(driveId);
+    return Buffer.from(buffer).toString('base64');
+}
+
+async function migrarCifradoEntregaSiHaceFalta(programadoId, row) {
+    const legado = String(row?.cifrado || '').trim();
+    if (!legado) return String(row?.cifrado_drive_id || '').trim();
+    const fileId = await subirCifradoFirmaDrive(
+        `spf03-firma-${programadoId}-${Date.now()}.bin`,
+        legado
+    );
+    const anterior = String(row?.cifrado_drive_id || '').trim();
+    await pool.query(
+        `UPDATE entrega_documentos_spf03_firma
+         SET cifrado_drive_id = ?, cifrado = ''
+         WHERE programado_id = ?`,
+        [fileId, programadoId]
+    );
+    if (anterior && anterior !== fileId) {
+        try { await driveService.eliminarArchivo(anterior); } catch (_error) { /* el archivo viejo puede ya no existir */ }
+    }
+    return fileId;
 }
 
 function lecturaEntregaSpf03(req, res, next) {
@@ -20239,7 +20323,7 @@ app.get('/api/cursos-programados/:programadoId/entrega-documentos-interactivo', 
             actualizadoEn = rows[0].actualizado_en || null;
         }
         const [firmaRows] = await pool.query(
-            `SELECT usuario_id, salt_b64, iv_b64, iteraciones, cifrado, pixelada, actualizado_en
+            `SELECT usuario_id, salt_b64, iv_b64, iteraciones, cifrado_drive_id, cifrado, pixelada, actualizado_en
              FROM entrega_documentos_spf03_firma
              WHERE programado_id = ?
              LIMIT 1`,
@@ -20253,8 +20337,18 @@ app.get('/api/cursos-programados/:programadoId/entrega-documentos-interactivo', 
             paquete: null
         };
         if (firmaRow && puedeVerCifradoEntregaSpf03(req)) {
+            let cifrado = String(firmaRow.cifrado || '').trim();
+            if (cifrado) {
+                try {
+                    await migrarCifradoEntregaSiHaceFalta(programadoId, firmaRow);
+                } catch (migraError) {
+                    console.warn('[WARN] No se pudo mover la firma cifrada de SP-F-03 a Drive:', migraError.message);
+                }
+            } else {
+                cifrado = await leerCifradoFirmaDrive(firmaRow);
+            }
             firma.paquete = {
-                cifrado: firmaRow.cifrado,
+                cifrado,
                 salt: firmaRow.salt_b64,
                 iv: firmaRow.iv_b64,
                 iteraciones: Number(firmaRow.iteraciones) || 210000
@@ -20316,25 +20410,48 @@ app.post('/api/cursos-programados/:programadoId/entrega-documentos-interactivo/f
         }
         await asegurarTablaEntregaInteractiva();
         const datos = normalizarEntregaInteractiva(req.body || {});
-        await pool.query(
-            `INSERT INTO entrega_documentos_spf03_interactivo (programado_id, datos_json)
-             VALUES (?, ?)
-             ON DUPLICATE KEY UPDATE datos_json = VALUES(datos_json)`,
-            [programadoId, JSON.stringify(datos)]
-        );
-        await pool.query(
-            `INSERT INTO entrega_documentos_spf03_firma
-                (programado_id, usuario_id, salt_b64, iv_b64, iteraciones, cifrado, pixelada)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE
-                usuario_id = VALUES(usuario_id),
-                salt_b64 = VALUES(salt_b64),
-                iv_b64 = VALUES(iv_b64),
-                iteraciones = VALUES(iteraciones),
-                cifrado = VALUES(cifrado),
-                pixelada = VALUES(pixelada)`,
-            [programadoId, usuarioId, paquete.salt, paquete.iv, paquete.iteraciones, paquete.cifrado, pixelada]
-        );
+        let fileId = '';
+        let guardado = false;
+        try {
+            fileId = await subirCifradoFirmaDrive(
+                `spf03-firma-${programadoId}-${Date.now()}.bin`,
+                paquete.cifrado
+            );
+            const [previas] = await pool.query(
+                `SELECT cifrado_drive_id FROM entrega_documentos_spf03_firma WHERE programado_id = ? LIMIT 1`,
+                [programadoId]
+            );
+            const anterior = String(previas[0]?.cifrado_drive_id || '').trim();
+            await pool.query(
+                `INSERT INTO entrega_documentos_spf03_interactivo (programado_id, datos_json)
+                 VALUES (?, ?)
+                 ON DUPLICATE KEY UPDATE datos_json = VALUES(datos_json)`,
+                [programadoId, JSON.stringify(datos)]
+            );
+            await pool.query(
+                `INSERT INTO entrega_documentos_spf03_firma
+                    (programado_id, usuario_id, salt_b64, iv_b64, iteraciones, cifrado_drive_id, cifrado, pixelada)
+                 VALUES (?, ?, ?, ?, ?, ?, '', ?)
+                 ON DUPLICATE KEY UPDATE
+                    usuario_id = VALUES(usuario_id),
+                    salt_b64 = VALUES(salt_b64),
+                    iv_b64 = VALUES(iv_b64),
+                    iteraciones = VALUES(iteraciones),
+                    cifrado_drive_id = VALUES(cifrado_drive_id),
+                    cifrado = '',
+                    pixelada = VALUES(pixelada)`,
+                [programadoId, usuarioId, paquete.salt, paquete.iv, paquete.iteraciones, fileId, pixelada]
+            );
+            guardado = true;
+            if (anterior && anterior !== fileId) {
+                try { await driveService.eliminarArchivo(anterior); } catch (_error) { /* el archivo viejo puede ya no existir */ }
+            }
+        } catch (error) {
+            if (fileId && !guardado) {
+                try { await driveService.eliminarArchivo(fileId); } catch (_error) { /* no dejar el binario huérfano */ }
+            }
+            throw error;
+        }
         console.info(`[spf03-firma] curso ${programadoId} autorizado por usuario ${usuarioId}`);
         return res.json({
             success: true,

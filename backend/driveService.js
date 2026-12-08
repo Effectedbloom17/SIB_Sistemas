@@ -11262,6 +11262,7 @@ async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
     // 5) Tras el primer llenado, los índices se mueven: se localiza de nuevo la tabla
     // y solo se dejan las filas con material capturado en plataforma.
     await ajustarFilasMaterialesEntrega(docsApi, documentId, itemsParaTabla);
+    await centrarObservacionesEntrega(docsApi, documentId);
 
     // 6) Obtener metadata final para respuesta
     const finalInfo = await drive.files.get({
@@ -11330,6 +11331,82 @@ function localizarTokenEntregaSpf03(body = [], token = '') {
         }
     }
     return null;
+}
+
+/**
+ * El texto de la caja de observaciones queda centrado, en horizontal y en vertical.
+ */
+async function centrarObservacionesEntrega(docsApi, documentId) {
+    const doc = await docsApi.documents.get({ documentId });
+    const body = Array.isArray(doc?.data?.body?.content) ? doc.data.body.content : [];
+    let tabla = null;
+
+    for (let i = 0; i < body.length; i += 1) {
+        const element = body[i];
+        if (!element?.paragraph) continue;
+        const crudo = (element.paragraph.elements || [])
+            .map((el) => String(el?.textRun?.content || ''))
+            .join('');
+        const texto = crudo
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, ' ')
+            .trim();
+        if (!texto.startsWith('observaciones')) continue;
+        for (let j = i + 1; j < body.length; j += 1) {
+            if (body[j]?.table?.tableRows?.length) {
+                tabla = body[j];
+                break;
+            }
+        }
+        break;
+    }
+
+    if (!tabla?.table?.tableRows) return;
+
+    const tableStart = Number(tabla.startIndex);
+    if (!Number.isFinite(tableStart)) return;
+
+    const requests = [];
+    tabla.table.tableRows.forEach((row, rowIndex) => {
+        (row?.tableCells || []).forEach((cell, columnIndex) => {
+            requests.push({
+                updateTableCellStyle: {
+                    tableRange: {
+                        tableCellLocation: {
+                            tableStartLocation: { index: tableStart },
+                            rowIndex,
+                            columnIndex
+                        },
+                        rowSpan: 1,
+                        columnSpan: 1
+                    },
+                    tableCellStyle: { contentAlignment: 'MIDDLE' },
+                    fields: 'contentAlignment'
+                }
+            });
+            for (const block of (cell?.content || [])) {
+                if (!block?.paragraph) continue;
+                const startIndex = Number(block.startIndex);
+                const endIndex = Number(block.endIndex);
+                if (!Number.isFinite(startIndex) || !Number.isFinite(endIndex) || endIndex <= startIndex) continue;
+                requests.push({
+                    updateParagraphStyle: {
+                        range: { startIndex, endIndex },
+                        paragraphStyle: { alignment: 'CENTER' },
+                        fields: 'alignment'
+                    }
+                });
+            }
+        });
+    });
+
+    if (!requests.length) return;
+    await docsApi.documents.batchUpdate({
+        documentId,
+        requestBody: { requests }
+    });
 }
 
 function localizarTablaMaterialesEntrega(body = []) {
