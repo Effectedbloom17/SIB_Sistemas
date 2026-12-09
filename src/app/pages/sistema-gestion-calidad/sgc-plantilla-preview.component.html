@@ -7936,16 +7936,21 @@
                                     <i class="fas fa-grip-vertical"></i>
                                   </span>
                                   <span class="sgc-f-28-crithead__no">{{ ci + 1 }}</span>
-                                  <select *ngIf="crit.tipo !== 'otro'"
-                                    class="sgc-f-28-crithead__tipo-select"
-                                    [name]="'sgcF28_crit_tipo_'+crit.id"
-                                    [ngModel]="crit.tipo"
-                                    [ngModelOptions]="{standalone: true}"
-                                    (ngModelChange)="onTipoCriterioSgcF28Change(crit, $event)"
-                                    (mousedown)="$event.stopPropagation()"
-                                    (click)="$event.stopPropagation()">
-                                    <option *ngFor="let t of sgcF28TiposCriterio" [value]="t.tipo">{{ t.etiqueta }}</option>
-                                  </select>
+                                  <div *ngIf="crit.tipo !== 'otro'" class="sgc-f-28-crithead__tipo-slot">
+                                    <span class="sgc-f-28-crithead__tipo-label">{{ etiquetaTipoSgcF28(crit.tipo) }}</span>
+                                    <select
+                                      class="sgc-f-28-crithead__tipo-select"
+                                      [name]="'sgcF28_crit_tipo_'+crit.id"
+                                      [ngModel]="crit.tipo"
+                                      [ngModelOptions]="{standalone: true}"
+                                      (ngModelChange)="onTipoCriterioSgcF28Change(crit, $event)"
+                                      (mousedown)="$event.stopPropagation()"
+                                      (click)="$event.stopPropagation()"
+                                      [attr.aria-label]="'Tipo de criterio: ' + etiquetaTipoSgcF28(crit.tipo)"
+                                      [title]="etiquetaTipoSgcF28(crit.tipo)">
+                                      <option *ngFor="let t of sgcF28TiposCriterio" [value]="t.tipo">{{ t.etiqueta }}</option>
+                                    </select>
+                                  </div>
                                   <div *ngIf="crit.tipo === 'otro'" class="sgc-f-28-crithead__otro-slot">
                                     <textarea class="sgc-f-28-crithead__etiqueta-input"
                                       [name]="'sgcF28_crit_eti_'+crit.id"
@@ -12456,20 +12461,24 @@
                           </div>
                           <label class="sgc-f-24-datos__card">
                             <span class="sgc-f-24-datos__label"><i class="fas fa-id-badge" aria-hidden="true"></i> Puesto</span>
-                            <input class="dg-f05-field ath-f13-nombre-fijo" type="text"
-                              [value]="sol.puesto || 'Se completa al elegir'" readonly tabindex="-1"
+                            <input class="dg-f05-field" type="text" name="athF13_puesto"
+                              [(ngModel)]="sol.puesto"
+                              placeholder="Se completa al elegir"
+                              autocomplete="off"
                               aria-label="Puesto">
                           </label>
                           <label class="sgc-f-24-datos__card">
                             <span class="sgc-f-24-datos__label"><i class="fas fa-building" aria-hidden="true"></i> Área / Departamento</span>
-                            <input class="dg-f05-field ath-f13-nombre-fijo" type="text"
-                              [value]="sol.areaDepartamento || 'Se completa al elegir'" readonly tabindex="-1"
+                            <input class="dg-f05-field" type="text" name="athF13_area"
+                              [(ngModel)]="sol.areaDepartamento"
+                              placeholder="Se completa al elegir"
+                              autocomplete="off"
                               aria-label="Área o departamento">
                           </label>
                           <label class="sgc-f-24-datos__card sgc-f-24-datos__card--fecha">
                             <span class="sgc-f-24-datos__label"><i class="fas fa-calendar-day" aria-hidden="true"></i> Fecha de ingreso</span>
-                            <input class="dg-f05-field ath-f13-nombre-fijo" type="text"
-                              [value]="sol.fechaIngreso ? formatearFechaCortaAthF13(sol.fechaIngreso) : 'Se completa al elegir'" readonly tabindex="-1"
+                            <input class="dg-f05-field" type="date" name="athF13_fechaIngreso"
+                              [(ngModel)]="sol.fechaIngreso"
                               aria-label="Fecha de ingreso">
                           </label>
                         </div>
