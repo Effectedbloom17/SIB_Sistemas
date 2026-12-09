@@ -20323,55 +20323,148 @@ function normalizarEntregaInteractiva(body = {}) {
     const items = itemsFuente
         .map((item) => String(item ?? '').trim())
         .slice(0, 20);
+    const vistos = new Set();
+    const cursosAnexos = (Array.isArray(body.cursosAnexos) ? body.cursosAnexos : [])
+        .map((id) => Number(id))
+        .filter((id) => Number.isInteger(id) && id > 0 && !vistos.has(id) && vistos.add(id))
+        .slice(0, 19);
     return {
         nombreEmpresa: String(body.nombreEmpresa || '').trim(),
         fechaEntrega: String(body.fechaEntrega || '').trim(),
         personaEntrega: String(body.personaEntrega || '').trim(),
         personaRecibe: String(body.personaRecibe || '').trim(),
         observaciones: String(body.observaciones || '').trim(),
-        items: items.length ? items : ['']
+        items: items.length ? items : [''],
+        cursosAnexos
     };
+}
+
+function leerDatosEntregaGuardados(row) {
+    let datos = row?.datos_json;
+    if (typeof datos === 'string') {
+        try { datos = JSON.parse(datos); } catch { datos = null; }
+    }
+    return datos && typeof datos === 'object' ? datos : null;
+}
+
+function anexosDeEntrega(datos) {
+    const lista = Array.isArray(datos?.cursosAnexos) ? datos.cursosAnexos : [];
+    return lista.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0);
+}
+
+async function buscarFormatoEntregaCompartido(programadoId) {
+    const marca = JSON.stringify(Number(programadoId));
+    const [filas] = await pool.query(
+        `SELECT programado_id, datos_json, actualizado_en
+         FROM entrega_documentos_spf03_interactivo
+         WHERE programado_id = ?
+            OR JSON_CONTAINS(JSON_EXTRACT(datos_json, '$.cursosAnexos'), ?)
+         LIMIT 20`,
+        [programadoId, marca]
+    );
+    const comoAnexo = (filas || []).find((fila) => {
+        if (Number(fila.programado_id) === Number(programadoId)) return false;
+        return anexosDeEntrega(leerDatosEntregaGuardados(fila)).includes(Number(programadoId));
+    });
+    const propia = (filas || []).find((fila) => Number(fila.programado_id) === Number(programadoId));
+    if (comoAnexo) return { fila: comoAnexo, esAnexo: true };
+    if (propia) return { fila: propia, esAnexo: false };
+    return null;
+}
+
+async function desvincularAnexosDeOtrosFormatos(origenId, anexos) {
+    const bloqueados = new Set([Number(origenId), ...(anexos || []).map((id) => Number(id))]);
+    const [filas] = await pool.query(
+        `SELECT programado_id, datos_json
+         FROM entrega_documentos_spf03_interactivo
+         WHERE programado_id <> ?`,
+        [origenId]
+    );
+    for (const fila of filas || []) {
+        const datos = leerDatosEntregaGuardados(fila);
+        if (!datos) continue;
+        const lista = anexosDeEntrega(datos);
+        const siguiente = lista.filter((id) => !bloqueados.has(id));
+        if (siguiente.length === lista.length) continue;
+        datos.cursosAnexos = siguiente;
+        await pool.query(
+            `UPDATE entrega_documentos_spf03_interactivo
+             SET datos_json = ?
+             WHERE programado_id = ?`,
+            [JSON.stringify(datos), fila.programado_id]
+        );
+    }
+}
+
+async function nombreUsuarioEntregaSpf03(usuarioId) {
+    const id = Number(usuarioId || 0);
+    if (!id) return '';
+    const [rows] = await pool.query(
+        `SELECT nombre, apellido, username FROM usuario WHERE id = ? LIMIT 1`,
+        [id]
+    );
+    const u = rows[0];
+    if (!u) return '';
+    const completo = [u.nombre, u.apellido]
+        .map((parte) => String(parte || '').trim())
+        .filter(Boolean)
+        .join(' ');
+    return completo || String(u.username || '').trim();
+}
+
+async function programadosOcupadosEntrega(exceptoOrigen = 0) {
+    const [filas] = await pool.query(
+        `SELECT programado_id, datos_json FROM entrega_documentos_spf03_interactivo`
+    );
+    const ids = new Set();
+    const deEsteFormato = new Set([Number(exceptoOrigen)]);
+    for (const fila of filas || []) {
+        const propio = Number(fila.programado_id);
+        const anexos = anexosDeEntrega(leerDatosEntregaGuardados(fila));
+        if (propio === Number(exceptoOrigen)) {
+            anexos.forEach((id) => deEsteFormato.add(id));
+            continue;
+        }
+        if (propio > 0) ids.add(propio);
+        anexos.forEach((id) => ids.add(id));
+    }
+    for (const id of deEsteFormato) ids.delete(id);
+    return [...ids];
 }
 
 app.get('/api/cursos-programados/:programadoId/entrega-documentos-interactivo', authMiddleware, lecturaEntregaSpf03, async (req, res) => {
     try {
         await asegurarTablaEntregaInteractiva();
         const programadoId = Number(req.params.programadoId);
-        const [rows] = await pool.query(
-            `SELECT datos_json, actualizado_en
-             FROM entrega_documentos_spf03_interactivo
-             WHERE programado_id = ?
-             LIMIT 1`,
-            [programadoId]
-        );
-        let datos = null;
-        let actualizadoEn = null;
-        if (rows.length) {
-            datos = rows[0].datos_json;
-            if (typeof datos === 'string') {
-                try { datos = JSON.parse(datos); } catch { datos = null; }
-            }
-            actualizadoEn = rows[0].actualizado_en || null;
-        }
+        const encontrado = await buscarFormatoEntregaCompartido(programadoId);
+        const origenProgramadoId = Number(encontrado?.fila?.programado_id || programadoId);
+        let datos = leerDatosEntregaGuardados(encontrado?.fila);
+        let actualizadoEn = encontrado?.fila?.actualizado_en || null;
+        const ocupados = await programadosOcupadosEntrega(origenProgramadoId);
         const [firmaRows] = await pool.query(
             `SELECT usuario_id, salt_b64, iv_b64, iteraciones, cifrado_drive_id, cifrado, pixelada, actualizado_en
              FROM entrega_documentos_spf03_firma
              WHERE programado_id = ?
              LIMIT 1`,
-            [programadoId]
+            [origenProgramadoId]
         );
         const firmaRow = firmaRows[0] || null;
+        const autorizadaPor = firmaRow
+            ? await nombreUsuarioEntregaSpf03(firmaRow.usuario_id)
+            : '';
         const firma = {
             tieneFirma: !!firmaRow,
             pixelada: firmaRow?.pixelada || null,
             actualizadoEn: firmaRow?.actualizado_en || null,
+            usuarioId: firmaRow ? Number(firmaRow.usuario_id) || null : null,
+            autorizadaPor,
             paquete: null
         };
         if (firmaRow && puedeVerCifradoEntregaSpf03(req)) {
             let cifrado = String(firmaRow.cifrado || '').trim();
             if (cifrado) {
                 try {
-                    await migrarCifradoEntregaSiHaceFalta(programadoId, firmaRow);
+                    await migrarCifradoEntregaSiHaceFalta(origenProgramadoId, firmaRow);
                 } catch (migraError) {
                     console.warn('[WARN] No se pudo mover la firma cifrada de SP-F-03 a Drive:', migraError.message);
                 }
@@ -20389,7 +20482,10 @@ app.get('/api/cursos-programados/:programadoId/entrega-documentos-interactivo', 
             success: true,
             datos,
             actualizadoEn,
-            firma
+            firma,
+            origenProgramadoId,
+            esAnexo: !!encontrado?.esAnexo,
+            programadosConFormato: ocupados
         });
     } catch (error) {
         console.error('[ERROR] obtener entrega interactiva:', error);
@@ -20408,13 +20504,19 @@ app.put('/api/cursos-programados/:programadoId/entrega-documentos-interactivo', 
         }
         await asegurarTablaEntregaInteractiva();
         const datos = normalizarEntregaInteractiva(req.body || {});
+        const encontrado = await buscarFormatoEntregaCompartido(programadoId);
+        const origenProgramadoId = encontrado?.esAnexo
+            ? Number(encontrado.fila.programado_id)
+            : programadoId;
+        datos.cursosAnexos = (datos.cursosAnexos || []).filter((id) => id !== origenProgramadoId);
         await pool.query(
             `INSERT INTO entrega_documentos_spf03_interactivo (programado_id, datos_json)
              VALUES (?, ?)
              ON DUPLICATE KEY UPDATE datos_json = VALUES(datos_json)`,
-            [programadoId, JSON.stringify(datos)]
+            [origenProgramadoId, JSON.stringify(datos)]
         );
-        return res.json({ success: true, datos });
+        await desvincularAnexosDeOtrosFormatos(origenProgramadoId, datos.cursosAnexos);
+        return res.json({ success: true, datos, origenProgramadoId });
     } catch (error) {
         console.error('[ERROR] guardar entrega interactiva:', error);
         return res.status(500).json({
@@ -20441,26 +20543,32 @@ app.post('/api/cursos-programados/:programadoId/entrega-documentos-interactivo/f
         }
         await asegurarTablaEntregaInteractiva();
         const datos = normalizarEntregaInteractiva(req.body || {});
+        const encontrado = await buscarFormatoEntregaCompartido(programadoId);
+        const formatoId = encontrado?.esAnexo
+            ? Number(encontrado.fila.programado_id)
+            : programadoId;
+        datos.cursosAnexos = (datos.cursosAnexos || []).filter((id) => id !== formatoId);
         let fileId = '';
         let guardado = false;
         try {
             fileId = await subirCifradoFirmaDrive(
-                `spf03-firma-${programadoId}-${Date.now()}.bin`,
+                `spf03-firma-${formatoId}-${Date.now()}.bin`,
                 paquete.cifrado
             );
             const [previas] = await pool.query(
                 `SELECT cifrado_drive_id FROM entrega_documentos_spf03_firma WHERE programado_id = ? LIMIT 1`,
-                [programadoId]
+                [formatoId]
             );
             const anterior = String(previas[0]?.cifrado_drive_id || '').trim();
             await pool.query(
                 `INSERT INTO entrega_documentos_spf03_interactivo (programado_id, datos_json)
                  VALUES (?, ?)
                  ON DUPLICATE KEY UPDATE datos_json = VALUES(datos_json)`,
-                [programadoId, JSON.stringify(datos)]
-            );
-            await pool.query(
-                `INSERT INTO entrega_documentos_spf03_firma
+            [formatoId, JSON.stringify(datos)]
+        );
+        await desvincularAnexosDeOtrosFormatos(formatoId, datos.cursosAnexos);
+        await pool.query(
+            `INSERT INTO entrega_documentos_spf03_firma
                     (programado_id, usuario_id, salt_b64, iv_b64, iteraciones, cifrado_drive_id, cifrado, pixelada)
                  VALUES (?, ?, ?, ?, ?, ?, '', ?)
                  ON DUPLICATE KEY UPDATE
@@ -20471,7 +20579,7 @@ app.post('/api/cursos-programados/:programadoId/entrega-documentos-interactivo/f
                     cifrado_drive_id = VALUES(cifrado_drive_id),
                     cifrado = '',
                     pixelada = VALUES(pixelada)`,
-                [programadoId, usuarioId, paquete.salt, paquete.iv, paquete.iteraciones, fileId, pixelada]
+                [formatoId, usuarioId, paquete.salt, paquete.iv, paquete.iteraciones, fileId, pixelada]
             );
             guardado = true;
             if (anterior && anterior !== fileId) {
@@ -20483,13 +20591,18 @@ app.post('/api/cursos-programados/:programadoId/entrega-documentos-interactivo/f
             }
             throw error;
         }
-        console.info(`[spf03-firma] curso ${programadoId} autorizado por usuario ${usuarioId}`);
+        const autorizadaPor = await nombreUsuarioEntregaSpf03(usuarioId);
+        console.info(`[spf03-firma] curso ${formatoId} autorizado por usuario ${usuarioId}`);
         return res.json({
             success: true,
             datos,
+            origenProgramadoId: formatoId,
             firma: {
                 tieneFirma: true,
                 pixelada,
+                usuarioId,
+                autorizadaPor,
+                actualizadoEn: new Date().toISOString(),
                 paquete: {
                     cifrado: paquete.cifrado,
                     salt: paquete.salt,
@@ -20507,6 +20620,39 @@ app.post('/api/cursos-programados/:programadoId/entrega-documentos-interactivo/f
     }
 });
 
+app.delete('/api/cursos-programados/:programadoId/entrega-documentos-interactivo/firma', authMiddleware, escrituraEntregaSpf03, async (req, res) => {
+    try {
+        const programadoId = Number(req.params.programadoId);
+        if (!programadoId) {
+            return res.status(400).json({ success: false, message: 'Curso no válido' });
+        }
+        await asegurarTablaEntregaInteractiva();
+        const encontrado = await buscarFormatoEntregaCompartido(programadoId);
+        const formatoId = encontrado?.esAnexo
+            ? Number(encontrado.fila.programado_id)
+            : programadoId;
+        const [previas] = await pool.query(
+            `SELECT cifrado_drive_id FROM entrega_documentos_spf03_firma WHERE programado_id = ? LIMIT 1`,
+            [formatoId]
+        );
+        const fileId = String(previas[0]?.cifrado_drive_id || '').trim();
+        await pool.query(
+            `DELETE FROM entrega_documentos_spf03_firma WHERE programado_id = ?`,
+            [formatoId]
+        );
+        if (fileId) {
+            try { await driveService.eliminarArchivo(fileId); } catch (_error) { /* el archivo puede ya no existir */ }
+        }
+        return res.json({ success: true, firma: { tieneFirma: false } });
+    } catch (error) {
+        console.error('[ERROR] quitar firma entrega:', error);
+        return res.status(500).json({
+            success: false,
+            message: 'No se pudo quitar la firma del formato.'
+        });
+    }
+});
+
 app.post('/api/cursos-programados/:programadoId/entrega-documentos-interactivo/vista-pdf', authMiddleware, lecturaEntregaSpf03, async (req, res) => {
     try {
         const programadoId = Number(req.params.programadoId);
@@ -20520,24 +20666,37 @@ app.post('/api/cursos-programados/:programadoId/entrega-documentos-interactivo/v
         ).trim();
         await asegurarTablaEntregaInteractiva();
         const datos = normalizarEntregaInteractiva(req.body || {});
+        const encontrado = await buscarFormatoEntregaCompartido(programadoId);
+        const formatoId = encontrado?.esAnexo
+            ? Number(encontrado.fila.programado_id)
+            : programadoId;
+        const sinFirma = req.body?.sinFirma === true
+            || req.body?.sinFirma === 1
+            || String(req.body?.sinFirma || '').toLowerCase() === 'true';
         let firmaPng = '';
-        if (puedeVerCifradoEntregaSpf03(req)) {
+        if (!sinFirma && puedeVerCifradoEntregaSpf03(req)) {
             firmaPng = pngBase64Entrega(req.body?.firmaPng, 1500000) || '';
         }
-        if (!firmaPng) {
+        if (!sinFirma && !firmaPng) {
             const [firmaRows] = await pool.query(
                 `SELECT pixelada FROM entrega_documentos_spf03_firma WHERE programado_id = ? LIMIT 1`,
-                [programadoId]
+                [formatoId]
             );
             firmaPng = pngBase64Entrega(firmaRows[0]?.pixelada, 700000) || '';
         }
+        const datosPdf = sinFirma
+            ? { ...datos, personaRecibe: '' }
+            : datos;
         const pdf = await driveService.exportarPdfEntregaDocumentosDesdeTemplate({
             templateId,
-            datos,
-            firmaPngBase64: firmaPng
+            datos: datosPdf,
+            firmaPngBase64: firmaPng,
+            sinFirma
         });
         res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', 'inline; filename="SP-F-03.pdf"');
+        res.setHeader('Content-Disposition', sinFirma
+            ? 'attachment; filename="SP-F-03-sin-firma.pdf"'
+            : 'inline; filename="SP-F-03.pdf"');
         res.setHeader('Cache-Control', 'no-store');
         return res.send(pdf);
     } catch (error) {

@@ -3896,6 +3896,12 @@ $radius: 10px;
   flex-shrink: 0;
 }
 
+.entrega-doc-historial-badge--firmado {
+  background: #e8f0e3;
+  color: #38512F;
+  border: 1px solid #c2d1b2;
+}
+
 .entrega-doc-historial-body {
   padding-top: 0.4rem;
 }
@@ -3937,6 +3943,16 @@ $radius: 10px;
   padding: 0.75rem 1rem;
   font-size: 0.85rem;
   color: #856404;
+
+  &--firmado {
+    background: #eef5ea;
+    border-color: #c2d1b2;
+    color: #38512F;
+
+    i {
+      color: #38512F;
+    }
+  }
 
   i {
     color: #e6a817;
@@ -4458,9 +4474,89 @@ $radius: 10px;
   }
 }
 
-.spf03-item-agregar {
+.spf03-item-acciones {
+  display: flex;
+  gap: 0.45rem;
   margin-top: 0.55rem;
-  width: 100%;
+
+  .spf03-btn {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+.spf03-curso-fijo {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid #d7e0d2;
+  border-radius: 8px;
+  background: #f7faf4;
+  color: #243024;
+  font-weight: 600;
+
+  > span {
+    min-width: 0;
+  }
+}
+
+.spf03-curso-actual .spf03-curso-fijo {
+  border-color: #38512F;
+  background: #e7f0e1;
+  box-shadow: inset 3px 0 0 #38512F;
+}
+
+.spf03-curso-actual-tag {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: #38512F;
+  color: #fff;
+  font-size: 0.68rem;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.spf03-cursos {
+  margin-top: 0.45rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+
+  button {
+    text-align: left;
+    border: 1px solid #d7e0d2;
+    background: #fff;
+    border-radius: 8px;
+    padding: 0.45rem 0.65rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.6rem;
+    cursor: pointer;
+    color: #243024;
+
+    small {
+      color: #667085;
+      white-space: nowrap;
+    }
+
+    &:hover {
+      background: #f7faf4;
+    }
+  }
+
+  p {
+    margin: 0;
+    color: #667085;
+    font-size: 0.9rem;
+  }
 }
 
 .sr-only {
@@ -4574,6 +4670,27 @@ $radius: 10px;
 
 .spf03-firma-vista .spf03-btn {
   align-self: center;
+}
+
+.spf03-btn--quitar {
+  border-color: #f0d0d0;
+  background: #fff;
+  color: #b45353;
+
+  &:hover:not(:disabled) {
+    background: #fdf2f2;
+  }
+}
+
+.spf03-firma-autorizada {
+  margin: 0;
+  text-align: center;
+  font-size: 0.86rem;
+  color: #243024;
+
+  strong {
+    font-weight: 700;
+  }
 }
 
 .spf03-firma-nota {

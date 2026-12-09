@@ -596,18 +596,22 @@
           <!-- Panel de Entrega de Documentos (SP-F-03) en Anexos -->
           <div class="card main-card entrega-doc-historial-card" *ngIf="!esPerfilEmpresa">
             <div class="entrega-doc-historial-header">
-              <div class="entrega-doc-historial-icon" [ngClass]="tieneEntregaDocumentos(cursoSeleccionado) ? 'entrega-doc-historial-icon--ok' : 'entrega-doc-historial-icon--alerta'">
-                <i class="fas" [ngClass]="tieneEntregaDocumentos(cursoSeleccionado) ? 'fa-file-signature' : 'fa-exclamation-triangle'"></i>
+              <div class="entrega-doc-historial-icon"
+                [ngClass]="{
+                  'entrega-doc-historial-icon--ok': estatusEntregaDocumentos(cursoSeleccionado) === 'entregada',
+                  'entrega-doc-historial-icon--alerta': estatusEntregaDocumentos(cursoSeleccionado) === 'pendiente'
+                }">
+                <i class="fas" [ngClass]="estatusEntregaDocumentos(cursoSeleccionado) === 'pendiente' ? 'fa-exclamation-triangle' : 'fa-file-signature'"></i>
               </div>
               <div class="entrega-doc-historial-title-wrap">
                 <span class="entrega-doc-historial-title">Entrega de Documentos (SP-F-03)</span>
                 <span class="entrega-doc-historial-subtitle">Documento firmado por la empresa · Se guarda en <strong>Anexos</strong></span>
               </div>
-              <span *ngIf="!tieneEntregaDocumentos(cursoSeleccionado)" class="badge badge-pill badge-danger entrega-doc-historial-badge">
+              <span *ngIf="estatusEntregaDocumentos(cursoSeleccionado) === 'pendiente'" class="badge badge-pill badge-danger entrega-doc-historial-badge">
                 <i class="fas fa-exclamation-triangle mr-1"></i>PENDIENTE
               </span>
-              <span *ngIf="tieneEntregaDocumentos(cursoSeleccionado)" class="badge badge-pill badge-success entrega-doc-historial-badge">
-                <i class="fas fa-check mr-1"></i>SUBIDO
+              <span *ngIf="estatusEntregaDocumentos(cursoSeleccionado) === 'entregada'" class="badge badge-pill badge-success entrega-doc-historial-badge">
+                <i class="fas fa-check mr-1"></i>ENTREGADA
               </span>
             </div>
 
@@ -621,17 +625,21 @@
               <input #fileInputAgregarEntregaDocHistorial type="file" accept="application/pdf,image/jpeg,image/png" style="display:none"
                 [disabled]="entregaDocHistorialSubiendo" (change)="onAgregarEntregaDocHistorialSeleccionado($event)">
 
-              <!-- Ya subido: lista de anexos -->
-              <div *ngIf="tieneEntregaDocumentos(cursoSeleccionado)" class="entrega-doc-historial-ok">
+              <!-- Entregada: formato digital firmado y/o anexos en Drive -->
+              <div *ngIf="estatusEntregaDocumentos(cursoSeleccionado) === 'entregada'" class="entrega-doc-historial-ok">
                 <div class="entrega-doc-historial-ok__intro">
                   <i class="fas fa-check-circle" style="color: #2dce89; font-size: 1.4rem;"></i>
-                  <span>
+                  <span *ngIf="tieneEntregaDocumentos(cursoSeleccionado)">
                     {{ getEntregaDocumentosHistorial(cursoSeleccionado).length }} anexo(s) SP-F-03 registrado(s).
                     Puedes verlos en la sección <strong>Anexos</strong> del explorador.
                   </span>
+                  <span *ngIf="!tieneEntregaDocumentos(cursoSeleccionado)">
+                    El formato digital SP-F-03 ya está firmado y se toma como entregado.
+                    Si quieres, puedes agregar también el PDF escaneado a Anexos.
+                  </span>
                 </div>
 
-                <ul class="entrega-doc-historial-files">
+                <ul class="entrega-doc-historial-files" *ngIf="tieneEntregaDocumentos(cursoSeleccionado)">
                   <li class="entrega-doc-historial-files__item" *ngFor="let doc of getEntregaDocumentosHistorial(cursoSeleccionado)">
                     <div class="entrega-doc-historial-files__info">
                       <i class="fas fa-file-alt" style="color: #38512F;"></i>
@@ -657,10 +665,10 @@
               </div>
 
               <!-- Pendiente: zona de carga -->
-              <ng-container *ngIf="!tieneEntregaDocumentos(cursoSeleccionado)">
+              <ng-container *ngIf="estatusEntregaDocumentos(cursoSeleccionado) === 'pendiente'">
                 <div class="entrega-doc-historial-alerta">
                   <i class="fas fa-exclamation-triangle"></i>
-                  <span>Falta subir el documento firmado de Entrega de Documentos (SP-F-03). Sube el archivo aquí para mantener el expediente completo.</span>
+                  <span>Falta la entrega de Documentos (SP-F-03). Firma el formato interactivo o sube el archivo aquí para completar el expediente.</span>
                 </div>
 
                 <p class="small text-muted mb-3 mt-3">
@@ -1156,9 +1164,11 @@
       </button>
       <div class="spf03-sheet__actions">
         <button type="button" class="spf03-btn spf03-btn--ghost" *ngIf="!entregaVistaFormato"
-          (click)="abrirVistaFormatoEntrega()" [disabled]="entregaInteractivaCargando">
-          <i class="fas fa-eye" aria-hidden="true"></i>
-          <span>Vista de formato</span>
+          (click)="abrirVistaFormatoEntrega()"
+          title="Descarga el PDF del formato sin incluir la firma ni el nombre de quien recibe"
+          [disabled]="entregaInteractivaCargando || entregaVistaCargando || entregaInteractivaGenerando || entregaInteractivaAutorizando">
+          <i class="fas" [ngClass]="entregaVistaCargando ? 'fa-spinner fa-spin' : 'fa-file-download'" aria-hidden="true"></i>
+          <span>{{ entregaVistaCargando ? 'Preparando' : 'PDF sin firma' }}</span>
         </button>
         <button type="button" class="spf03-btn spf03-btn--ghost" *ngIf="entregaVistaFormato" (click)="cerrarVistaFormatoEntrega()">
           <i class="fas fa-pen" aria-hidden="true"></i>
@@ -1226,8 +1236,34 @@
               </tr>
             </thead>
             <tbody>
+              <tr [class.spf03-curso-actual]="esCursoConsultadoEntrega(entregaFormatoId)">
+                <th scope="row">1</th>
+                <td>
+                  <div class="spf03-curso-fijo">
+                    <span>{{ nombreCursoEntrega(entregaFormatoId) }}</span>
+                    <em *ngIf="esCursoConsultadoEntrega(entregaFormatoId)" class="spf03-curso-actual-tag">Curso actual</em>
+                  </div>
+                </td>
+                <td *ngIf="esPerfilAdmin" class="spf03-table__acciones"></td>
+              </tr>
+              <tr *ngFor="let cursoId of entregaInteractiva.cursosAnexos; let i = index"
+                [class.spf03-curso-actual]="esCursoConsultadoEntrega(cursoId)">
+                <th scope="row">{{ i + 2 }}</th>
+                <td>
+                  <div class="spf03-curso-fijo">
+                    <span>{{ nombreCursoEntrega(cursoId) }}</span>
+                    <em *ngIf="esCursoConsultadoEntrega(cursoId)" class="spf03-curso-actual-tag">Curso actual</em>
+                  </div>
+                </td>
+                <td *ngIf="esPerfilAdmin" class="spf03-table__acciones">
+                  <button type="button" class="spf03-item-quitar" (click)="quitarCursoAnexoEntrega(i)"
+                    [attr.aria-label]="'Quitar curso ' + (i + 2)" title="Quitar">
+                    <i class="fas fa-trash-alt" aria-hidden="true"></i>
+                  </button>
+                </td>
+              </tr>
               <tr *ngFor="let _item of entregaInteractiva.items; let i = index; trackBy: trackByIndiceEntrega">
-                <th scope="row">{{ i + 1 }}</th>
+                <th scope="row">{{ i + 2 + entregaInteractiva.cursosAnexos.length }}</th>
                 <td>
                   <textarea
                     class="spf03-area spf03-area--item"
@@ -1244,8 +1280,7 @@
                 </td>
                 <td *ngIf="esPerfilAdmin" class="spf03-table__acciones">
                   <button type="button" class="spf03-item-quitar" (click)="quitarItemEntrega(i)"
-                    [disabled]="entregaInteractiva.items.length <= 1"
-                    [attr.aria-label]="'Quitar ítem ' + (i + 1)" title="Quitar">
+                    [attr.aria-label]="'Quitar ítem ' + (i + 2 + entregaInteractiva.cursosAnexos.length)" title="Quitar">
                     <i class="fas fa-trash-alt" aria-hidden="true"></i>
                   </button>
                 </td>
@@ -1253,11 +1288,25 @@
             </tbody>
           </table>
         </div>
-        <button type="button" class="spf03-btn spf03-btn--ghost spf03-item-agregar" *ngIf="esPerfilAdmin"
-          (click)="agregarItemEntrega()" [disabled]="!puedeAgregarItemEntrega">
-          <i class="fas fa-plus" aria-hidden="true"></i>
-          <span>Agregar material</span>
-        </button>
+        <div class="spf03-item-acciones" *ngIf="esPerfilAdmin">
+          <button type="button" class="spf03-btn spf03-btn--ghost" (click)="alternarCursosAnexoEntrega()"
+            [disabled]="!puedeAgregarItemEntrega && !entregaCursosPickerAbierto">
+            <i class="fas fa-plus" aria-hidden="true"></i>
+            <span>Agregar curso</span>
+          </button>
+          <button type="button" class="spf03-btn spf03-btn--ghost" (click)="agregarItemEntrega()"
+            [disabled]="!puedeAgregarItemEntrega">
+            <i class="fas fa-plus" aria-hidden="true"></i>
+            <span>Agregar material</span>
+          </button>
+        </div>
+        <div class="spf03-cursos" *ngIf="esPerfilAdmin && entregaCursosPickerAbierto">
+          <button type="button" *ngFor="let curso of cursosDisponiblesEntrega" (click)="agregarCursoAnexoEntrega(curso)">
+            <span>{{ curso.nombreCurso }}</span>
+            <small>{{ fechaCortaEntrega(curso.fechaCurso) }}</small>
+          </button>
+          <p *ngIf="!cursosDisponiblesEntrega.length">No hay más cursos de esta empresa.</p>
+        </div>
       </section>
 
       <label class="spf03-field">
@@ -1303,8 +1352,17 @@
 
         <div class="spf03-firma-vista" *ngIf="!entregaFirmaEditando && entregaFirmaPixelada">
           <img [src]="entregaFirmaPixelada" alt="Firma protegida">
+          <p class="spf03-firma-autorizada" *ngIf="entregaFirmaAutorizadaPor">
+            Autorizado por <strong>{{ entregaFirmaAutorizadaPor }}</strong>
+            <span *ngIf="entregaFirmaAutorizadaEn"> · {{ entregaFirmaAutorizadaEn }}</span>
+          </p>
           <p class="spf03-firma-nota" *ngIf="!entregaFirmaPendienteLocal">Firma registrada. En pantalla se muestra pixelada.</p>
           <p class="spf03-firma-nota" *ngIf="entregaFirmaPendienteLocal">Firma guardada en este dispositivo. Se subirá al recuperar la conexión.</p>
+          <button type="button" class="spf03-btn spf03-btn--quitar" *ngIf="esPerfilAdmin"
+            (click)="quitarFirmaEntrega()" [disabled]="quitarFirmaEntregaEnCurso">
+            <i class="fas" [ngClass]="quitarFirmaEntregaEnCurso ? 'fa-spinner fa-spin' : 'fa-trash-alt'" aria-hidden="true"></i>
+            <span>{{ quitarFirmaEntregaEnCurso ? 'Quitando' : 'Quitar firma' }}</span>
+          </button>
         </div>
 
         <div class="spf03-firma__linea" *ngIf="!entregaFirmaEditando && !entregaFirmaPixelada" aria-hidden="true"></div>

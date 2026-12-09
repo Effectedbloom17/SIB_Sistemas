@@ -335,6 +335,10 @@ export class TimelineCursoComponent implements OnInit, OnDestroy {
     return this.authService.esAdministradorOSuperior();
   }
 
+  get esRoot(): boolean {
+    return this.authService.esRoot();
+  }
+
   /** El administrador puede gestionar todos los pasos reales del timeline, incluso en cursos ajenos. */
   esPasoAccesibleParaAdmin(numeroPaso: number): boolean {
     if (!this.esAdmin) return true;
@@ -2939,7 +2943,7 @@ export class TimelineCursoComponent implements OnInit, OnDestroy {
   }
 
   async finalizarCapacitacion(): Promise<void> {
-    if (this.finalizandoCapacitacion) {
+    if (this.finalizandoCapacitacion || this.curso?.estatus === 'completado') {
       return;
     }
 
@@ -2980,6 +2984,33 @@ export class TimelineCursoComponent implements OnInit, OnDestroy {
       return;
     }
 
+    this.ejecutarFinalizacionCapacitacion(false);
+  }
+
+  async forzarFinalizarCapacitacion(): Promise<void> {
+    if (!this.esRoot || this.finalizandoCapacitacion || this.curso?.estatus === 'completado') {
+      return;
+    }
+
+    const result = await Swal.fire({
+      title: 'Forzar finalización',
+      text: 'Se marcará el curso como completado sin validar los pasos previos. Solo disponible para root.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#b45353',
+      cancelButtonColor: '#94a3b8',
+      confirmButtonText: 'Forzar finalización',
+      cancelButtonText: 'Cancelar'
+    });
+
+    if (!result.isConfirmed) {
+      return;
+    }
+
+    this.ejecutarFinalizacionCapacitacion(true);
+  }
+
+  private ejecutarFinalizacionCapacitacion(forzarPasos: boolean): void {
     this.finalizandoCapacitacion = true;
     Swal.fire({
       title: 'Finalizando…',
@@ -2990,7 +3021,11 @@ export class TimelineCursoComponent implements OnInit, OnDestroy {
       didOpen: () => Swal.showLoading()
     });
 
-    if (!this.pasosCompletados.includes(10)) {
+    if (forzarPasos) {
+      const forzados = new Set<number>([...this.pasosCompletados, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      this.pasosCompletados = Array.from(forzados).sort((a, b) => a - b);
+      this.guardarProgreso();
+    } else if (!this.pasosCompletados.includes(10)) {
       this.pasosCompletados.push(10);
       this.guardarProgreso();
     }
