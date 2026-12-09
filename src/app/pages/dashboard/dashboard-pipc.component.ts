@@ -408,26 +408,35 @@ export class DashboardPipcComponent implements OnInit, OnDestroy {
 
   private armarVencimiento(estadisticas: any): void {
     const meses = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-    const serieMes = Array.isArray(estadisticas?.vencimientos_por_mes) && estadisticas.vencimientos_por_mes.length
-      ? estadisticas.vencimientos_por_mes
-      : this.vencimientosDesdeCarga();
-    const categorias = (serieMes.length ? serieMes : meses.map((mes, idx) => ({ mes: idx + 1, mes_label: mes, total: 0 })))
-      .map((item: any) => item.mes_label || meses[(Number(item.mes) || 1) - 1]);
-    const datos = (serieMes.length ? serieMes : meses.map(() => ({ total: 0 })))
-      .map((item: any) => Number(item.total) || 0);
+    const series = this.seriesVencimientoPorEstatus();
 
     this.vencimientoChart = {
-      series: [{ name: 'Vencen', data: datos }],
-      chart: { type: 'line', height: 230, toolbar: { show: false }, fontFamily: 'Open Sans, sans-serif', zoom: { enabled: false } },
-      colors: ['#64748b'],
-      stroke: { curve: 'smooth', width: 3 },
-      markers: { size: 4, strokeWidth: 0 },
+      series: series.map((serie) => ({ name: serie.name, data: serie.data })),
+      chart: { type: 'area', height: 230, toolbar: { show: false }, fontFamily: 'Open Sans, sans-serif', zoom: { enabled: false }, stacked: false },
+      colors: series.map((serie) => serie.color),
+      stroke: { curve: 'smooth', width: 2.5 },
+      fill: {
+        type: 'gradient',
+        gradient: {
+          shadeIntensity: 0.4,
+          opacityFrom: 0.45,
+          opacityTo: 0.04,
+          stops: [0, 90, 100]
+        }
+      },
+      markers: { size: 0, hover: { size: 5 } },
       dataLabels: { enabled: false },
       legend: { show: false },
-      grid: { borderColor: '#eef1f4', strokeDashArray: 4, padding: { top: 8, right: 8, bottom: 0, left: 8 } },
-      xaxis: { categories: categorias, labels: { style: { colors: '#94a3b8', fontSize: '11px' } }, axisBorder: { show: false }, axisTicks: { show: false } },
+      grid: {
+        borderColor: '#eef2f7',
+        strokeDashArray: 0,
+        padding: { top: 8, right: 8, bottom: 0, left: 8 },
+        xaxis: { lines: { show: false } },
+        yaxis: { lines: { show: true } }
+      },
+      xaxis: { categories: meses, labels: { style: { colors: '#94a3b8', fontSize: '12px', fontWeight: 500 } }, axisBorder: { show: false }, axisTicks: { show: false } },
       yaxis: { min: 0, forceNiceScale: true, labels: { style: { colors: '#94a3b8', fontSize: '11px' }, formatter: (val: number) => String(Math.round(val)) } },
-      tooltip: { theme: 'light', y: { formatter: (val: number) => `${val} resolutivo${val === 1 ? '' : 's'}` } }
+      tooltip: { theme: 'dark', y: { formatter: (val: number) => `${val} resolutivo${val === 1 ? '' : 's'}` } }
     };
 
     const tipos = (Array.isArray(estadisticas?.por_tipo) && estadisticas.por_tipo.length
@@ -446,7 +455,7 @@ export class DashboardPipcComponent implements OnInit, OnDestroy {
       colors: ['#2dce89', '#fb6340', '#f5365c', '#5e72e4'],
       plotOptions: { bar: { borderRadius: 6, columnWidth: '46%' } },
       dataLabels: { enabled: false },
-      legend: { show: true, position: 'bottom', fontSize: '11px', markers: { width: 8, height: 8, radius: 8 } },
+      legend: { show: false },
       grid: { borderColor: '#eef1f4', strokeDashArray: 4, padding: { top: 8, right: 8, bottom: 0, left: 4 } },
       xaxis: {
         categories: tipos.map((item: any) => String(item.tipo).trim()),
@@ -460,15 +469,21 @@ export class DashboardPipcComponent implements OnInit, OnDestroy {
     this.vencimientoListo = true;
   }
 
-  private vencimientosDesdeCarga(): { mes: number; mes_label: string; total: number }[] {
-    const meses = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-    const serie = meses.map((mes_label, idx) => ({ mes: idx + 1, mes_label, total: 0 }));
+  private seriesVencimientoPorEstatus(): { name: string; data: number[]; color: string }[] {
+    const series = this.filtrosColor.map((meta) => ({
+      name: meta.label,
+      estatus: meta.estatus,
+      color: meta.color,
+      data: Array.from({ length: 12 }, () => 0)
+    }));
     for (const item of this.resolutivosCarga) {
       const fecha = this.parseFechaMx(item.fecha_vencimiento);
       if (!fecha || fecha.getFullYear() !== this.anio) continue;
-      serie[fecha.getMonth()].total += 1;
+      const serie = series.find((row) => row.estatus === item.estatus);
+      if (!serie) continue;
+      serie.data[fecha.getMonth()] += 1;
     }
-    return serie;
+    return series.map(({ name, data, color }) => ({ name, data, color }));
   }
 
   private tiposDesdeCarga(): { tipo: string; vigentes: number; proximo: number; vencido: number; tramite: number }[] {
@@ -534,6 +549,7 @@ export class DashboardPipcComponent implements OnInit, OnDestroy {
   }
 
   private pasaFiltro(item: ResolutivoPipc): boolean {
+    if (item.estatus === 'En tramite') return false;
     if (this.filtroEstatus && item.estatus !== this.filtroEstatus) return false;
     if (this.esAdmin && this.soloAsignados && this.responsable(item.responsable) === 'Sin asignar') return false;
     return true;

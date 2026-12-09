@@ -937,10 +937,17 @@ export class BackendServices {
         personaRecibe?: string;
         observaciones?: string;
         items?: string[];
+        cursosAnexos?: number[];
     }): Observable<any> {
         return this.httpClient.put(
             `${this.baseUrl}/cursos-programados/${programadoId}/entrega-documentos-interactivo`,
             payload
+        );
+    }
+
+    quitarFirmaEntregaDocumentos(programadoId: number): Observable<any> {
+        return this.httpClient.delete(
+            `${this.baseUrl}/cursos-programados/${programadoId}/entrega-documentos-interactivo/firma`
         );
     }
 
@@ -951,6 +958,7 @@ export class BackendServices {
         personaRecibe?: string;
         observaciones?: string;
         items?: string[];
+        cursosAnexos?: number[];
         cifrado: string;
         salt: string;
         iv: string;
@@ -970,7 +978,9 @@ export class BackendServices {
         personaRecibe?: string;
         observaciones?: string;
         items?: string[];
+        cursosAnexos?: number[];
         firmaPng?: string | null;
+        sinFirma?: boolean;
     }): Observable<Blob> {
         return this.httpClient.post(
             `${this.baseUrl}/cursos-programados/${programadoId}/entrega-documentos-interactivo/vista-pdf`,

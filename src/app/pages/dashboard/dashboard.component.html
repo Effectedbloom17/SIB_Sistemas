@@ -15,7 +15,7 @@
           <h1 class="text-white mb-0 dash-hero-title">
             Panel de Control
           </h1>
-          <p class="text-white mt-1 mb-0 dash-hero-sub" *ngIf="vistaPanel === 'panel' && !cargando">
+          <p class="text-white mt-1 mb-0 dash-hero-sub" *ngIf="!cargando">
             Última actualización: ahora
             &nbsp;·&nbsp; {{ dashboardFiltros.anio }}
           </p>
@@ -32,6 +32,7 @@
               class="dash-carrusel-opcion"
               *ngFor="let vista of vistasPanel"
               [class.activo]="vistaPanel === vista.id"
+              [class.dash-carrusel-opcion--pipc]="vista.id === 'pipc'"
               (click)="irVista(vista.id)">{{ vista.label }}</button>
     </div>
     <button type="button" class="dash-carrusel-flecha" (click)="cambiarVista(1)" aria-label="Vista siguiente">

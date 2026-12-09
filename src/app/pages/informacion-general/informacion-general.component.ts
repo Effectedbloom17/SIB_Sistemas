@@ -68,6 +68,7 @@ interface EntregaDocInteractiva {
   personaRecibe: string;
   observaciones: string;
   items: string[];
+  cursosAnexos: number[];
 }
 
 interface HistorialCurso {
@@ -216,6 +217,10 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
   entregaInteractivaAutorizando = false;
   entregaInteractivaAutosizeTick = 0;
   entregaInteractiva: EntregaDocInteractiva = this.crearEntregaInteractivaVacia();
+  entregaFormatoId = 0;
+  entregaCursosPickerAbierto = false;
+  entregaProgramadosOcupados: number[] = [];
+  private entregaNombresCursos: { [programadoId: number]: string } = {};
   entregaFirmaEditando = false;
   entregaVistaFormato = false;
   entregaVistaCargando = false;
@@ -224,6 +229,10 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
   entregaFirmaPixelada = '';
   entregaFirmaPaquete: Spf03FirmaPaquete | null = null;
   entregaFirmaPendienteLocal = false;
+  entregaFirmaAutorizadaPor = '';
+  entregaFirmaAutorizadaEn = '';
+  entregaFirmaEstado: { [programadoId: number]: boolean } = {};
+  quitarFirmaEntregaEnCurso = false;
   @ViewChild('spf03Lienzo') spf03Lienzo?: ElementRef<HTMLCanvasElement>;
   private trazoFirmaActivo = false;
   private ultimoPuntoFirma: { x: number; y: number } | null = null;
@@ -1986,6 +1995,7 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     this.mostrarDc3Individuales = false;
     this.carpetasExpandidas = {};
     this.detalleEncuestaStats = null;
+    this.refrescarEstadoFirmaEntrega(curso.programado_id);
     curso.seccionesHistorial = this.construirSeccionesHistorial(curso.carpetasDrive || [], curso.documentos || []);
     this.sincronizarSeccionActivaHistorial(curso);
     this.expandirSeccionesIniciales(curso.seccionesHistorial);
@@ -3991,6 +4001,34 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     return docs.some((d: any) => this.esDocumentoEntregaDoc(d));
   }
 
+  tieneFirmaInteractivaEntrega(curso: HistorialCurso | null): boolean {
+    if (!curso) return false;
+    return !!this.entregaFirmaEstado[Number(curso.programado_id)];
+  }
+
+  /** pendiente → entregada (firma digital o anexo en Drive). */
+  estatusEntregaDocumentos(curso: HistorialCurso | null): 'pendiente' | 'entregada' {
+    if (!curso) return 'pendiente';
+    if (this.tieneEntregaDocumentos(curso) || this.tieneFirmaInteractivaEntrega(curso)) {
+      return 'entregada';
+    }
+    return 'pendiente';
+  }
+
+  textoFechaAutorizacionEntrega(valor: string | Date | null | undefined): string {
+    if (!valor) return '';
+    try {
+      return formatearFechaHoraDescargaMexico(valor) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  esCursoConsultadoEntrega(programadoId: number): boolean {
+    return Number(programadoId) > 0
+      && Number(this.cursoSeleccionado?.programado_id) === Number(programadoId);
+  }
+
   private obtenerCursosRelacionadosEntregaDoc(): HistorialCurso[] {
     if (!this.cursoSeleccionado) return [];
 
@@ -4402,27 +4440,42 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     this.entregaFirmaPixelada = '';
     this.entregaFirmaPaquete = null;
     this.entregaFirmaEditando = false;
+    this.entregaFirmaAutorizadaPor = '';
+    this.entregaFirmaAutorizadaEn = '';
     this.liberarVistaPdfEntrega();
     this.entregaVistaFormato = false;
     this.entregaLienzoListo = false;
     this.mostrarFormatoInteractivoEntrega = true;
     this.entregaInteractivaCargando = true;
     this.entregaInteractivaAutosizeTick = 0;
+    this.entregaFormatoId = this.cursoSeleccionado.programado_id;
+    this.entregaCursosPickerAbierto = false;
+    this.entregaProgramadosOcupados = [];
     document.body.style.overflow = 'hidden';
+    void this.cargarCursosEmpresaEntregaDoc();
 
     const programadoId = this.cursoSeleccionado.programado_id;
     this.backendService.obtenerEntregaDocumentosInteractivo(programadoId).subscribe({
       next: (res: any) => {
         if (this.cursoSeleccionado?.programado_id !== programadoId) return;
+        this.entregaFormatoId = Number(res?.origenProgramadoId || programadoId);
+        this.entregaProgramadosOcupados = (Array.isArray(res?.programadosConFormato) ? res.programadosConFormato : [])
+          .map((id: unknown) => Number(id))
+          .filter((id: number) => Number.isInteger(id) && id > 0);
         if (res?.datos) {
           this.aplicarEntregaInteractiva(res.datos);
         }
         this.aplicarFirmaEntrega(res?.firma);
-        this.aplicarFirmaPendienteLocalSiCorresponde(programadoId, !!res?.firma?.tieneFirma);
+        this.registrarEstadoFirmaEntrega(
+          this.entregaFormatoId,
+          !!res?.firma?.tieneFirma,
+          Array.isArray(res?.datos?.cursosAnexos) ? res.datos.cursosAnexos : this.entregaInteractiva.cursosAnexos
+        );
+        this.aplicarFirmaPendienteLocalSiCorresponde(this.entregaFormatoId, !!res?.firma?.tieneFirma);
         this.entregaInteractivaCargando = false;
         this.entregaInteractivaAutosizeTick += 1;
         this.sincronizarLienzoFirma();
-        void this.sincronizarFirmaPendienteEntrega(programadoId);
+        void this.sincronizarFirmaPendienteEntrega(this.entregaFormatoId);
       },
       error: () => {
         this.aplicarFirmaPendienteLocalSiCorresponde(programadoId, false);
@@ -4438,6 +4491,9 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     this.mostrarFormatoInteractivoEntrega = false;
     this.entregaInteractivaCargando = false;
     this.entregaFirmaEditando = false;
+    this.entregaFirmaAutorizadaPor = '';
+    this.entregaFirmaAutorizadaEn = '';
+    this.entregaCursosPickerAbierto = false;
     this.cerrarVistaFormatoEntrega();
     this.trazoFirmaActivo = false;
     document.body.style.overflow = '';
@@ -4446,13 +4502,15 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
   guardarFormatoInteractivoEntrega(): void {
     if (!this.esPerfilAdmin || !this.cursoSeleccionado || this.entregaInteractivaGuardando || this.entregaInteractivaGenerando || this.entregaInteractivaAutorizando) return;
     this.entregaInteractivaGuardando = true;
-    const programadoId = this.cursoSeleccionado.programado_id;
+    const programadoId = this.idFormatoEntrega();
     this.backendService.guardarEntregaDocumentosInteractivo(programadoId, this.payloadEntregaInteractiva()).subscribe({
-      next: () => {
+      next: (res: any) => {
+        this.entregaFormatoId = Number(res?.origenProgramadoId || programadoId);
+        this.liberarCursosDeEsteFormato();
         this.entregaInteractivaGuardando = false;
         Swal.fire({
           title: 'Formato guardado',
-          text: 'La información del SP-F-03 quedó registrada para este curso.',
+          text: 'La información del SP-F-03 quedó registrada. Los cursos anexos usan este mismo formato.',
           icon: 'success',
           confirmButtonColor: '#38512F',
           timer: 1600,
@@ -4507,7 +4565,7 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     this.abrirProgresoPdfEntrega();
     try {
       const pdf = await firstValueFrom(this.backendService.vistaPdfEntregaDocumentos(
-        this.cursoSeleccionado.programado_id,
+        this.idFormatoEntrega(),
         { ...this.payloadEntregaInteractiva(), firmaPng }
       ));
       this.cerrarProgresoPdfEntrega(100, 'Abriendo impresión…');
@@ -4572,7 +4630,7 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
       });
       const paquete = await cifrarFirma(bytes, password);
       const pixelada = pixelarLienzoFirma(lienzo);
-      const programadoId = this.cursoSeleccionado.programado_id;
+      const programadoId = this.idFormatoEntrega();
       const payload = {
         ...this.payloadEntregaInteractiva(),
         ...paquete,
@@ -4581,7 +4639,13 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
 
       if (sinRed) {
         this.guardarFirmaPendienteLocal(programadoId, payload);
-        this.aplicarFirmaEntrega({ tieneFirma: true, pixelada, paquete });
+        this.aplicarFirmaEntrega({
+          tieneFirma: true,
+          pixelada,
+          paquete,
+          autorizadaPor: this.authService.getNombreCompleto()
+        });
+        this.registrarEstadoFirmaEntrega(programadoId, true, payload.cursosAnexos);
         this.entregaFirmaPendienteLocal = true;
         this.entregaFirmaEditando = false;
         this.entregaLienzoListo = false;
@@ -4598,9 +4662,21 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
 
       try {
         const res: any = await firstValueFrom(this.backendService.autorizarFirmaEntregaDocumentos(programadoId, payload));
+        this.entregaFormatoId = Number(res?.origenProgramadoId || programadoId);
+        this.liberarCursosDeEsteFormato();
         this.borrarFirmaPendienteLocal(programadoId);
         this.entregaFirmaPendienteLocal = false;
-        this.aplicarFirmaEntrega(res?.firma || { tieneFirma: true, pixelada, paquete });
+        this.aplicarFirmaEntrega(res?.firma || {
+          tieneFirma: true,
+          pixelada,
+          paquete,
+          autorizadaPor: this.authService.getNombreCompleto()
+        });
+        this.registrarEstadoFirmaEntrega(
+          this.entregaFormatoId || programadoId,
+          true,
+          payload.cursosAnexos
+        );
         this.entregaFirmaEditando = false;
         this.entregaLienzoListo = false;
         await Swal.fire({
@@ -4614,7 +4690,13 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
       } catch (err: any) {
         if (this.esErrorDeRed(err)) {
           this.guardarFirmaPendienteLocal(programadoId, payload);
-          this.aplicarFirmaEntrega({ tieneFirma: true, pixelada, paquete });
+          this.aplicarFirmaEntrega({
+            tieneFirma: true,
+            pixelada,
+            paquete,
+            autorizadaPor: this.authService.getNombreCompleto()
+          });
+          this.registrarEstadoFirmaEntrega(programadoId, true, payload.cursosAnexos);
           this.entregaFirmaPendienteLocal = true;
           this.entregaFirmaEditando = false;
           this.entregaLienzoListo = false;
@@ -4659,32 +4741,98 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     this.ultimoPuntoFirma = null;
   }
 
-  abrirVistaFormatoEntrega(): void {
-    if (!this.cursoSeleccionado || this.entregaVistaCargando) return;
-    this.entregaFirmaEditando = false;
-    this.entregaVistaFormato = true;
-    this.entregaVistaCargando = true;
-    this.liberarVistaPdfEntrega();
-    this.backendService.vistaPdfEntregaDocumentos(
-      this.cursoSeleccionado.programado_id,
-      this.payloadEntregaInteractiva()
-    ).subscribe({
-      next: (blob) => {
-        this.entregaVistaObjectUrl = URL.createObjectURL(blob);
-        this.entregaVistaUrl = this.sanitizer.bypassSecurityTrustResourceUrl(this.entregaVistaObjectUrl);
-        this.entregaVistaCargando = false;
-      },
-      error: () => {
-        this.entregaVistaCargando = false;
-        this.entregaVistaFormato = false;
-        Swal.fire({
-          title: 'No se pudo abrir la vista',
-          text: 'No se pudo armar el formato desde la plantilla.',
-          icon: 'error',
-          confirmButtonColor: '#38512F'
-        });
-      }
+  async quitarFirmaEntrega(): Promise<void> {
+    if (!this.esPerfilAdmin || !this.cursoSeleccionado || this.quitarFirmaEntregaEnCurso || !this.entregaFirmaPixelada) return;
+    const confirmacion = await Swal.fire({
+      title: 'Quitar la firma',
+      text: 'Se elimina la firma de este documento. El resto del formato se conserva.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Quitar firma',
+      cancelButtonText: 'Cancelar',
+      confirmButtonColor: '#b45353',
+      cancelButtonColor: '#52606d'
     });
+    if (!confirmacion.isConfirmed) return;
+
+    const programadoId = this.idFormatoEntrega();
+    this.quitarFirmaEntregaEnCurso = true;
+    try {
+      if (!this.entregaFirmaPendienteLocal) {
+        await firstValueFrom(this.backendService.quitarFirmaEntregaDocumentos(programadoId));
+      }
+      this.borrarFirmaPendienteLocal(programadoId);
+      this.entregaFirmaPixelada = '';
+      this.entregaFirmaPaquete = null;
+      this.entregaFirmaAutorizadaPor = '';
+      this.entregaFirmaAutorizadaEn = '';
+      this.registrarEstadoFirmaEntrega(
+        programadoId,
+        false,
+        this.entregaInteractiva.cursosAnexos
+      );
+      this.entregaFirmaPendienteLocal = false;
+      this.entregaFirmaEditando = false;
+      await Swal.fire({
+        title: 'Firma quitada',
+        text: 'Ya puedes firmar el documento otra vez.',
+        icon: 'success',
+        confirmButtonColor: '#38512F',
+        timer: 1400,
+        showConfirmButton: false
+      });
+    } catch (err: any) {
+      const cuerpo = err?.error;
+      const detalle = (cuerpo && typeof cuerpo === 'object' && cuerpo.message)
+        || (Number(err?.status) === 404
+          ? 'El servidor todavía no tiene esta acción. Reinicia el backend y vuelve a intentarlo.'
+          : 'No se pudo eliminar la firma.');
+      await Swal.fire({
+        title: 'No se pudo quitar',
+        text: detalle,
+        icon: 'error',
+        confirmButtonColor: '#38512F'
+      });
+    } finally {
+      this.quitarFirmaEntregaEnCurso = false;
+    }
+  }
+
+  async abrirVistaFormatoEntrega(): Promise<void> {
+    if (!this.cursoSeleccionado || this.entregaVistaCargando || this.entregaInteractivaGenerando || this.entregaInteractivaAutorizando) {
+      return;
+    }
+    this.entregaFirmaEditando = false;
+    this.entregaVistaCargando = true;
+    this.abrirProgresoPdfEntrega('Descargando PDF sin firma');
+    try {
+      const pdf = await firstValueFrom(this.backendService.vistaPdfEntregaDocumentos(
+        this.idFormatoEntrega(),
+        { ...this.payloadEntregaInteractiva(), sinFirma: true }
+      ));
+      this.cerrarProgresoPdfEntrega(100, 'Descargando…');
+      await new Promise((r) => setTimeout(r, 280));
+      Swal.close();
+      const url = URL.createObjectURL(pdf);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = 'SP-F-03-sin-firma.pdf';
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch {
+      this.detenerProgresoPdfEntrega();
+      Swal.close();
+      await Swal.fire({
+        title: 'No se pudo generar',
+        text: 'No se pudo armar el PDF sin firma desde la plantilla.',
+        icon: 'error',
+        confirmButtonColor: '#38512F'
+      });
+    } finally {
+      this.entregaVistaCargando = false;
+    }
   }
 
   cerrarVistaFormatoEntrega(): void {
@@ -4740,8 +4888,63 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     return index;
   }
 
+  get totalItemsEntrega(): number {
+    return 1
+      + (this.entregaInteractiva.cursosAnexos?.length || 0)
+      + (this.entregaInteractiva.items?.length || 0);
+  }
+
   get puedeAgregarItemEntrega(): boolean {
-    return this.esPerfilAdmin && (this.entregaInteractiva.items?.length || 0) < 20;
+    return this.esPerfilAdmin && this.totalItemsEntrega < 20;
+  }
+
+  get cursosDisponiblesEntrega(): HistorialCurso[] {
+    const origen = this.idFormatoEntrega();
+    const elegidos = new Set<number>([origen, ...(this.entregaInteractiva.cursosAnexos || [])]);
+    const ocupados = new Set<number>(this.entregaProgramadosOcupados || []);
+    return (this.cursosEmpresaEntregaDoc || []).filter((curso) => {
+      const id = Number(curso.programado_id);
+      return id > 0 && !elegidos.has(id) && !ocupados.has(id);
+    });
+  }
+
+  nombreCursoEntrega(programadoId: number): string {
+    const id = Number(programadoId || 0);
+    if (this.cursoSeleccionado?.programado_id === id && this.cursoSeleccionado.nombreCurso) {
+      return this.cursoSeleccionado.nombreCurso;
+    }
+    const curso = (this.cursosEmpresaEntregaDoc || []).find((item) => item.programado_id === id);
+    if (curso?.nombreCurso) return curso.nombreCurso;
+    return this.entregaNombresCursos[id] || 'Curso';
+  }
+
+  fechaCortaEntrega(fecha: Date | string | null | undefined): string {
+    const valor = fecha instanceof Date ? fecha : new Date(fecha || '');
+    if (Number.isNaN(valor.getTime())) return '';
+    return valor.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
+
+  alternarCursosAnexoEntrega(): void {
+    if (!this.puedeAgregarItemEntrega && !this.entregaCursosPickerAbierto) return;
+    this.entregaCursosPickerAbierto = !this.entregaCursosPickerAbierto;
+    if (this.entregaCursosPickerAbierto) void this.cargarCursosEmpresaEntregaDoc();
+  }
+
+  agregarCursoAnexoEntrega(curso: HistorialCurso): void {
+    if (!this.puedeAgregarItemEntrega) return;
+    const id = Number(curso?.programado_id || 0);
+    if (!id || id === this.idFormatoEntrega()) return;
+    if ((this.entregaInteractiva.cursosAnexos || []).includes(id)) return;
+    this.entregaNombresCursos[id] = curso.nombreCurso;
+    this.entregaInteractiva.cursosAnexos = [...(this.entregaInteractiva.cursosAnexos || []), id];
+    this.entregaCursosPickerAbierto = false;
+  }
+
+  quitarCursoAnexoEntrega(index: number): void {
+    if (!this.esPerfilAdmin) return;
+    const actual = [...(this.entregaInteractiva.cursosAnexos || [])];
+    actual.splice(index, 1);
+    this.entregaInteractiva.cursosAnexos = actual;
   }
 
   agregarItemEntrega(): void {
@@ -4753,15 +4956,54 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
   quitarItemEntrega(index: number): void {
     if (!this.esPerfilAdmin) return;
     const actual = [...(this.entregaInteractiva.items || [])];
-    if (actual.length <= 1) {
-      actual[0] = '';
-      this.entregaInteractiva.items = actual;
-      this.entregaInteractivaAutosizeTick += 1;
-      return;
-    }
     actual.splice(index, 1);
     this.entregaInteractiva.items = actual;
     this.entregaInteractivaAutosizeTick += 1;
+  }
+
+  private idFormatoEntrega(): number {
+    return Number(this.entregaFormatoId || this.cursoSeleccionado?.programado_id || 0);
+  }
+
+  private registrarEstadoFirmaEntrega(
+    origenId: number,
+    tieneFirma: boolean,
+    anexos: unknown[] = []
+  ): void {
+    const ids = new Set<number>();
+    const origen = Number(origenId || 0);
+    if (origen > 0) ids.add(origen);
+    const actual = Number(this.cursoSeleccionado?.programado_id || 0);
+    if (actual > 0) ids.add(actual);
+    (Array.isArray(anexos) ? anexos : []).forEach((id) => {
+      const n = Number(id);
+      if (Number.isInteger(n) && n > 0) ids.add(n);
+    });
+    ids.forEach((id) => {
+      this.entregaFirmaEstado[id] = !!tieneFirma;
+    });
+  }
+
+  private refrescarEstadoFirmaEntrega(programadoId: number): void {
+    const id = Number(programadoId || 0);
+    if (!id) return;
+    this.backendService.obtenerEntregaDocumentosInteractivo(id).subscribe({
+      next: (res: any) => {
+        const origen = Number(res?.origenProgramadoId || id);
+        const anexos = Array.isArray(res?.datos?.cursosAnexos) ? res.datos.cursosAnexos : [];
+        this.registrarEstadoFirmaEntrega(origen, !!res?.firma?.tieneFirma, anexos);
+      },
+      error: () => { /* el badge se queda con el estado conocido */ }
+    });
+  }
+
+  private liberarCursosDeEsteFormato(): void {
+    const propios = new Set<number>([
+      this.idFormatoEntrega(),
+      ...(this.entregaInteractiva.cursosAnexos || [])
+    ]);
+    this.entregaProgramadosOcupados = (this.entregaProgramadosOcupados || [])
+      .filter((id) => !propios.has(Number(id)));
   }
 
   private crearEntregaInteractivaVacia(): EntregaDocInteractiva {
@@ -4771,47 +5013,76 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
       personaEntrega: '',
       personaRecibe: '',
       observaciones: '',
-      items: ['']
+      items: [''],
+      cursosAnexos: []
     };
   }
 
   private aplicarEntregaInteractiva(datos: any): void {
     const base = this.crearEntregaInteractivaVacia();
+    const origenId = this.idFormatoEntrega();
+    const vistos = new Set<number>();
+    const cursosAnexos = (Array.isArray(datos?.cursosAnexos) ? datos.cursosAnexos : [])
+      .map((id: unknown) => Number(id))
+      .filter((id: number) => Number.isInteger(id) && id > 0 && id !== origenId && !vistos.has(id) && vistos.add(id));
     const crudos = Array.isArray(datos?.items)
       ? datos.items.map((item: unknown) => String(item ?? ''))
       : (typeof datos?.items === 'string' ? [String(datos.items)] : []);
     const limpios = crudos.map((item: string) => String(item || ''));
     const soloVaciosAntiguos = limpios.length === 8 && limpios.every((item: string) => !item.trim());
-    const items = soloVaciosAntiguos || !limpios.length
-      ? ['']
-      : limpios.slice(0, 20);
+    let textos = soloVaciosAntiguos ? [] : [...limpios];
+    if (cursosAnexos.length) {
+      const nombreOrigen = String(textos[0] || '').trim();
+      if (nombreOrigen) this.entregaNombresCursos[origenId] = nombreOrigen;
+      cursosAnexos.forEach((id: number, indice: number) => {
+        const nombre = String(textos[indice + 1] || '').trim();
+        if (nombre) this.entregaNombresCursos[id] = nombre;
+      });
+      textos = textos.slice(1 + cursosAnexos.length);
+    } else {
+      const nombre = this.nombreCursoEntrega(origenId);
+      if (nombre && String(textos[0] || '').trim() === nombre) textos = textos.slice(1);
+    }
+    textos = textos.slice(0, 19);
     this.entregaInteractiva = {
       nombreEmpresa: String(this.cursoSeleccionado?.empresa || base.nombreEmpresa || ''),
       fechaEntrega: this.fechaDocAIso(datos?.fechaEntrega) || this.hoyIsoEntrega(),
       personaEntrega: String(datos?.personaEntrega || ''),
       personaRecibe: String(datos?.personaRecibe || ''),
       observaciones: String(datos?.observaciones || ''),
-      items
+      items: textos.length ? textos : [''],
+      cursosAnexos
     };
   }
 
   private payloadEntregaInteractiva() {
-    const items = (this.entregaInteractiva.items || [])
-      .slice(0, 20)
-      .map((item) => String(item || '').trim());
+    const origenId = this.idFormatoEntrega();
+    const cursosAnexos = (this.entregaInteractiva.cursosAnexos || [])
+      .map((id) => Number(id))
+      .filter((id) => Number.isInteger(id) && id > 0 && id !== origenId);
+    const nombres = [this.nombreCursoEntrega(origenId), ...cursosAnexos.map((id) => this.nombreCursoEntrega(id))];
+    const textos = (this.entregaInteractiva.items || [])
+      .map((item) => String(item || '').trim())
+      .filter((item) => item.length > 0);
+    const items = [...nombres, ...textos].filter((item) => !!item).slice(0, 20);
     return {
       nombreEmpresa: String(this.cursoSeleccionado?.empresa || this.entregaInteractiva.nombreEmpresa || '').trim(),
       fechaEntrega: this.isoAFechaDoc(this.entregaInteractiva.fechaEntrega),
       personaEntrega: String(this.entregaInteractiva.personaEntrega || '').trim(),
       personaRecibe: String(this.entregaInteractiva.personaRecibe || '').trim(),
       observaciones: String(this.entregaInteractiva.observaciones || '').trim(),
-      items: items.length ? items : ['']
+      items: items.length ? items : [this.nombreCursoEntrega(origenId)],
+      cursosAnexos
     };
   }
 
   private aplicarFirmaEntrega(firma: any): void {
     const pixel = String(firma?.pixelada || '').trim().replace(/^data:image\/png;base64,/, '');
     this.entregaFirmaPixelada = pixel ? `data:image/png;base64,${pixel}` : '';
+    this.entregaFirmaAutorizadaPor = String(firma?.autorizadaPor || '').trim();
+    this.entregaFirmaAutorizadaEn = this.textoFechaAutorizacionEntrega(
+      firma?.actualizadoEn || (pixel ? new Date() : null)
+    );
     const paquete = firma?.paquete;
     this.entregaFirmaPaquete = this.esPerfilAdmin && paquete?.cifrado
       ? {
@@ -5031,6 +5302,7 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     this.aplicarFirmaEntrega({
       tieneFirma: true,
       pixelada: pendiente.pixelada,
+      autorizadaPor: this.authService.getNombreCompleto(),
       paquete: {
         cifrado: pendiente.cifrado,
         salt: pendiente.salt,
@@ -5038,6 +5310,7 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
         iteraciones: pendiente.iteraciones
       }
     });
+    this.registrarEstadoFirmaEntrega(programadoId, true, pendiente.cursosAnexos);
     this.entregaFirmaPendienteLocal = true;
   }
 
@@ -5056,6 +5329,7 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
         personaRecibe: pendiente.personaRecibe,
         observaciones: pendiente.observaciones,
         items: pendiente.items,
+        cursosAnexos: pendiente.cursosAnexos,
         cifrado: pendiente.cifrado,
         salt: pendiente.salt,
         iv: pendiente.iv,
@@ -5064,7 +5338,12 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
       }));
       this.borrarFirmaPendienteLocal(programadoId);
       this.entregaFirmaPendienteLocal = false;
-      if (this.cursoSeleccionado?.programado_id === programadoId) {
+      this.registrarEstadoFirmaEntrega(
+        Number(res?.origenProgramadoId || programadoId),
+        true,
+        pendiente.cursosAnexos
+      );
+      if (this.idFormatoEntrega() === programadoId || this.cursoSeleccionado?.programado_id === programadoId) {
         this.aplicarFirmaEntrega(res?.firma || {
           tieneFirma: true,
           pixelada: pendiente.pixelada,
@@ -5088,7 +5367,7 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
     return msg.includes('network') || msg.includes('failed to fetch') || msg.includes('timeout');
   }
 
-  private abrirProgresoPdfEntrega(): void {
+  private abrirProgresoPdfEntrega(titulo = 'Generando PDF'): void {
     this.detenerProgresoPdfEntrega();
     let pct = 4;
     const etapas = [
@@ -5143,7 +5422,7 @@ export class InformacionGeneralComponent implements OnInit, OnDestroy {
             </div>
             <div class="spf03-pdf__titles">
               <span class="spf03-pdf__eyebrow">Capacitación · SP-F-03</span>
-              <strong>Generando PDF</strong>
+              <strong>${titulo}</strong>
               <p id="spf03-pdf-msg">Guardando datos del formato…</p>
             </div>
           </div>

@@ -81,6 +81,7 @@
                       [xaxis]="vencimientoChart.xaxis"
                       [yaxis]="vencimientoChart.yaxis"
                       [stroke]="vencimientoChart.stroke"
+                      [fill]="vencimientoChart.fill"
                       [markers]="vencimientoChart.markers"
                       [dataLabels]="vencimientoChart.dataLabels"
                       [grid]="vencimientoChart.grid"
@@ -105,6 +106,11 @@
                       [legend]="tipoChart.legend">
                     </apx-chart>
                   </section>
+                  <div class="pc-vence__leyenda">
+                    <span *ngFor="let item of filtrosColor">
+                      <i [style.background]="item.color"></i>{{ item.label }}
+                    </span>
+                  </div>
                 </div>
               </ng-container>
               <div *ngIf="!cargandoResolutivos && estatusTotal === 0" class="pc-analytics-empty py-5 text-center">
@@ -125,60 +131,64 @@
                     <p class="pc-analytics-subtitle mb-0">Quién tiene cada PIPC y cuáles hay que atender</p>
                   </div>
                 </div>
+                <div class="pc-empleado-buscar-wrap" *ngIf="esAdmin">
+                  <label class="pc-empleado-buscar">
+                    <i class="fas fa-search" aria-hidden="true"></i>
+                    <input type="search"
+                           placeholder="Buscar empleado o encargado"
+                           aria-label="Buscar empleado o encargado"
+                           autocomplete="off"
+                           [value]="busquedaEmpleado"
+                           (input)="buscarEmpleado($any($event.target).value)"
+                           (focus)="abrirMenuAyuda()"
+                           (blur)="cerrarMenuAyuda()"
+                           (keydown)="teclaBusqueda($event)">
+                  </label>
+                  <ul class="pc-empleado-ayuda" *ngIf="menuAyudaAbierto && sugerenciasEmpleado.length" role="listbox">
+                    <li *ngFor="let nombre of sugerenciasEmpleado">
+                      <button type="button" (mousedown)="$event.preventDefault(); elegirEmpleado(nombre)">{{ nombre }}</button>
+                    </li>
+                  </ul>
+                </div>
                 <div class="pc-avance-hero-head__side">
-                  <div class="pc-empleado-buscar-wrap" *ngIf="esAdmin">
-                    <label class="pc-empleado-buscar">
-                      <i class="fas fa-search" aria-hidden="true"></i>
-                      <input type="search"
-                             placeholder="Buscar empleado o encargado"
-                             aria-label="Buscar empleado o encargado"
-                             autocomplete="off"
-                             [value]="busquedaEmpleado"
-                             (input)="buscarEmpleado($any($event.target).value)"
-                             (focus)="abrirMenuAyuda()"
-                             (blur)="cerrarMenuAyuda()"
-                             (keydown)="teclaBusqueda($event)">
-                    </label>
-                    <ul class="pc-empleado-ayuda" *ngIf="menuAyudaAbierto && sugerenciasEmpleado.length" role="listbox">
-                      <li *ngFor="let nombre of sugerenciasEmpleado">
-                        <button type="button" (mousedown)="$event.preventDefault(); elegirEmpleado(nombre)">{{ nombre }}</button>
-                      </li>
-                    </ul>
-                  </div>
-                  <button type="button" class="pc-gantt-rango" [class.is-active]="ganttVistaAnual" (click)="alternarVistaGantt()">
-                    {{ etiquetaBotonGantt }}
+                  <button type="button" class="pc-gantt-rango" [class.is-active]="ganttVistaAnual" [attr.aria-label]="etiquetaBotonGantt" (click)="alternarVistaGantt()">
+                    <span class="pc-accion-circulo" aria-hidden="true"><i class="far fa-calendar-alt"></i></span>
+                    <span class="pc-accion-tip">{{ etiquetaBotonGantt }}</span>
                   </button>
-                  <a class="pc-avance-open-link pc-avance-open-link--top" *ngIf="puedeAbrirControl" routerLink="/proteccion-civil/control-resolutivos">
-                    <i class="fas fa-file-alt mr-1"></i> Abrir Control de Resolutivos
+                  <a class="pc-avance-open-link pc-avance-open-link--top" *ngIf="puedeAbrirControl" routerLink="/proteccion-civil/control-resolutivos" aria-label="Abrir Control de Resolutivos">
+                    <span class="pc-accion-circulo pc-accion-circulo--hoja" aria-hidden="true"><i class="fas fa-file-signature"></i></span>
+                    <span class="pc-accion-tip">Abrir Control de Resolutivos</span>
                   </a>
                 </div>
               </div>
 
               <div class="pc-carga-board" *ngIf="cargaKpis.total > 0">
                 <div class="pc-estatus-filtros" *ngIf="!esAdmin">
-                  <button type="button"
-                          class="pc-estatus-filtro"
-                          *ngFor="let filtro of filtrosColor"
-                          [class.is-active]="filtroEstatus === filtro.estatus"
-                          [style.--filtro-color]="filtro.color"
-                          (click)="alternarEstatusCarga(filtro.estatus)">
-                    <i></i>{{ filtro.label }}
-                  </button>
+                  <ng-container *ngFor="let filtro of filtrosColor">
+                    <button type="button"
+                            class="pc-estatus-filtro"
+                            *ngIf="filtro.estatus !== 'En tramite'"
+                            [class.is-active]="filtroEstatus === filtro.estatus"
+                            [style.--filtro-color]="filtro.color"
+                            (click)="alternarEstatusCarga(filtro.estatus)">
+                      <i></i>{{ filtro.label }}
+                    </button>
+                  </ng-container>
                 </div>
                 <div class="pc-carga-kpis" *ngIf="esAdmin">
-                  <button type="button" class="pc-carga-kpi" [class.is-active]="!cargaFiltroActivo" (click)="limpiarFiltrosCarga()">
+                  <button type="button" class="pc-carga-kpi" [class.is-active]="!cargaFiltroActivo" style="--vence-color: #2dce89" (click)="limpiarFiltrosCarga()">
                     <span>Total de PIPC</span>
                     <strong>{{ cargaKpis.total }}</strong>
                   </button>
-                  <button type="button" class="pc-carga-kpi" [class.is-active]="soloAsignados" (click)="alternarSoloAsignados()">
+                  <button type="button" class="pc-carga-kpi" [class.is-active]="soloAsignados" style="--vence-color: #5e72e4" (click)="alternarSoloAsignados()">
                     <span>Personas responsables</span>
                     <strong>{{ cargaKpis.personas }}</strong>
                   </button>
-                  <button type="button" class="pc-carga-kpi pc-carga-kpi--proximo" [class.is-active]="filtroEstatus === 'Próximo a vencer'" (click)="alternarEstatusCarga('Próximo a vencer')">
+                  <button type="button" class="pc-carga-kpi" [class.is-active]="filtroEstatus === 'Próximo a vencer'" style="--vence-color: #fb6340" (click)="alternarEstatusCarga('Próximo a vencer')">
                     <span>Próximos a vencer</span>
                     <strong>{{ cargaKpis.proximos }}</strong>
                   </button>
-                  <button type="button" class="pc-carga-kpi pc-carga-kpi--vencido" [class.is-active]="filtroEstatus === 'Vencido'" (click)="alternarEstatusCarga('Vencido')">
+                  <button type="button" class="pc-carga-kpi" [class.is-active]="filtroEstatus === 'Vencido'" style="--vence-color: #f5365c" (click)="alternarEstatusCarga('Vencido')">
                     <span>Vencidos</span>
                     <strong>{{ cargaKpis.vencidos }}</strong>
                   </button>
@@ -224,7 +234,6 @@
                       <span><i style="background:#2dce89"></i>Vigentes</span>
                       <span><i style="background:#fb6340"></i>Próximo a vencer</span>
                       <span><i style="background:#f5365c"></i>Vencidos</span>
-                      <span><i style="background:#5e72e4"></i>En trámite</span>
                     </div>
                   </div>
                 </div>

@@ -8730,12 +8730,6 @@ $dg-f04-amenazas-head: #fae0e0;
   margin: 0.25rem 0 0.5rem;
 }
 
-.ath-f13-nombre-fijo {
-  background: rgba(15, 118, 110, 0.06);
-  color: #134e4a;
-  cursor: default;
-}
-
 /* ===== ATH-F-13 · Calendario dual de vacaciones ===== */
 .ath-f13-cal {
   margin: 0.35rem 0 0.85rem;
@@ -31201,13 +31195,13 @@ $sgc28-soft: rgba(21, 165, 150, 0.08);
 
 .sgc-f-28-table {
   width: 100%;
-  min-width: 980px;
+  min-width: 1080px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
 
   &--3 {
-    min-width: 720px;
+    min-width: 880px;
   }
 
   th,
@@ -31281,8 +31275,8 @@ $sgc28-soft: rgba(21, 165, 150, 0.08);
   position: sticky;
   left: 0;
   z-index: 3;
-  width: 12.5rem;
-  min-width: 12.5rem;
+  width: 16rem;
+  min-width: 16rem;
   background: #f8fafc !important;
   text-align: left;
   font-size: 0.7rem;
@@ -31423,23 +31417,60 @@ $sgc28-soft: rgba(21, 165, 150, 0.08);
   min-width: 0;
 }
 
-.sgc-f-28-crithead__tipo-select {
+.sgc-f-28-crithead__tipo-slot {
+  position: relative;
   flex: 1;
   min-width: 0;
-  max-width: 100%;
+  display: flex;
+  align-items: flex-start;
+  min-height: 2.15rem;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   background: #fff;
-  padding: 0.28rem 0.35rem;
-  font-size: 0.66rem;
-  font-weight: 700;
-  color: $sgc28-teal-dark;
-  cursor: pointer;
+  padding: 0.4rem 1.45rem 0.4rem 0.5rem;
 
-  &:focus {
-    outline: none;
+  &::after {
+    content: '';
+    position: absolute;
+    right: 0.5rem;
+    top: 0.85rem;
+    border: 4px solid transparent;
+    border-top-color: $sgc28-teal-dark;
+    pointer-events: none;
+  }
+
+  &:focus-within {
     border-color: rgba(21, 165, 150, 0.55);
     box-shadow: 0 0 0 3px rgba(21, 165, 150, 0.12);
+  }
+}
+
+.sgc-f-28-crithead__tipo-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: $sgc28-teal-dark;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.sgc-f-28-crithead__tipo-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 0.9rem;
+  border: 0;
+  appearance: auto;
+
+  option {
+    font-size: 0.9rem;
   }
 }
 
@@ -31457,8 +31488,8 @@ $sgc28-soft: rgba(21, 165, 150, 0.08);
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   background: #fff;
-  padding: 0.28rem 0.35rem;
-  font-size: 0.66rem;
+  padding: 0.4rem 0.5rem;
+  font-size: 0.84rem;
   font-weight: 700;
   line-height: 1.35;
   color: $sgc28-teal-dark;
@@ -31481,17 +31512,29 @@ $sgc28-soft: rgba(21, 165, 150, 0.08);
 }
 
 .sgc-f-28-crithead__tipo-reselect {
-  flex: 0 0 1.35rem;
-  width: 1.35rem;
-  height: 1.55rem;
+  flex: 0 0 1.6rem;
+  width: 1.6rem;
+  height: 1.7rem;
   border: 1px solid #e2e8f0;
   border-radius: 6px;
-  background: #fff;
-  color: $sgc28-teal-dark;
-  font-size: 0.55rem;
+  background-color: #fff;
+  background-image:
+    linear-gradient(45deg, transparent 50%, $sgc28-teal-dark 50%),
+    linear-gradient(135deg, $sgc28-teal-dark 50%, transparent 50%);
+  background-position: calc(50% - 3px) 0.72rem, calc(50% + 3px) 0.72rem;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  color: transparent;
+  font-size: 0.9rem;
   padding: 0;
   cursor: pointer;
-  margin-top: 0.1rem;
+  appearance: none;
+
+  option {
+    color: #134e4a;
+    font-size: 0.9rem;
+  }
+  margin-top: 0.15rem;
 
   &:focus {
     outline: none;

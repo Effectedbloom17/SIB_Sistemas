@@ -11202,30 +11202,46 @@ async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
         }
     }
 
-    // Nombre de quien recibe: debajo de la firma (línea de guiones / párrafo previo a la leyenda).
-    const personaRecibe = String(datos.personaRecibe || '').trim();
-    if (personaRecibe) {
-        const needleRecibe = normalizarTexto('nombre y firma de la persona que recibe');
-        for (let i = 0; i < bodyContent.length; i++) {
-            const element = bodyContent[i];
-            if (!element?.paragraph) continue;
-            const texto = normalizarTexto(extraerTextoParrafo(element.paragraph));
-            if (!texto.includes(needleRecibe)) continue;
-            for (let j = i - 1; j >= 0; j--) {
-                const previo = bodyContent[j];
-                if (!previo?.paragraph) continue;
-                const textoPrevio = extraerTextoParrafo(previo.paragraph).trim();
-                if (!textoPrevio) continue;
-                // No pisar el marcador de firma; usar la línea de guiones / nombre.
-                if (/^\{\{\s*firma\s*\}\}$/i.test(textoPrevio)) continue;
-                const startIndex = Number(previo.startIndex);
-                const endIndex = Number(previo.endIndex) - 1;
-                if (endIndex > startIndex) {
-                    remplazos.push({ startIndex, endIndex, text: personaRecibe });
+    const sinFirma = params.sinFirma === true
+        || params.sinFirma === 1
+        || String(params.sinFirma || '').toLowerCase() === 'true';
+
+    // PDF sin firma: quitar el marcador {{firma}} y no poner el nombre de quien recibe.
+    if (sinFirma) {
+        const tokenFirma = localizarTokenEntregaSpf03(bodyContent, '{{firma}}');
+        if (tokenFirma && Number(tokenFirma.endIndex) > Number(tokenFirma.startIndex)) {
+            remplazos.push({
+                startIndex: Number(tokenFirma.startIndex),
+                endIndex: Number(tokenFirma.endIndex),
+                text: ''
+            });
+        }
+    } else {
+        // Nombre de quien recibe: debajo de la firma (línea de guiones / párrafo previo a la leyenda).
+        const personaRecibe = String(datos.personaRecibe || '').trim();
+        if (personaRecibe) {
+            const needleRecibe = normalizarTexto('nombre y firma de la persona que recibe');
+            for (let i = 0; i < bodyContent.length; i++) {
+                const element = bodyContent[i];
+                if (!element?.paragraph) continue;
+                const texto = normalizarTexto(extraerTextoParrafo(element.paragraph));
+                if (!texto.includes(needleRecibe)) continue;
+                for (let j = i - 1; j >= 0; j--) {
+                    const previo = bodyContent[j];
+                    if (!previo?.paragraph) continue;
+                    const textoPrevio = extraerTextoParrafo(previo.paragraph).trim();
+                    if (!textoPrevio) continue;
+                    // No pisar el marcador de firma; usar la línea de guiones / nombre.
+                    if (/^\{\{\s*firma\s*\}\}$/i.test(textoPrevio)) continue;
+                    const startIndex = Number(previo.startIndex);
+                    const endIndex = Number(previo.endIndex) - 1;
+                    if (endIndex > startIndex) {
+                        remplazos.push({ startIndex, endIndex, text: personaRecibe });
+                    }
+                    break;
                 }
                 break;
             }
-            break;
         }
     }
 
@@ -11245,12 +11261,15 @@ async function generarControlEntregaDocumentosDesdeTemplate(params = {}) {
                     }
                 });
             }
-            requests.push({
-                insertText: {
-                    location: { index: reemplazo.startIndex },
-                    text: reemplazo.text
-                }
-            });
+            const textoNuevo = String(reemplazo.text ?? '');
+            if (textoNuevo) {
+                requests.push({
+                    insertText: {
+                        location: { index: reemplazo.startIndex },
+                        text: textoNuevo
+                    }
+                });
+            }
         }
 
         await docsApi.documents.batchUpdate({
@@ -11677,8 +11696,12 @@ async function exportarPdfEntregaDocumentosDesdeTemplate(params = {}) {
     let documentId = '';
     let imagenTemporalId = '';
     try {
+        const sinFirma = params.sinFirma === true
+            || params.sinFirma === 1
+            || String(params.sinFirma || '').toLowerCase() === 'true';
         const generado = await generarControlEntregaDocumentosDesdeTemplate({
             ...params,
+            sinFirma,
             efimero: true
         });
         documentId = String(generado?.id || '');
@@ -11688,9 +11711,11 @@ async function exportarPdfEntregaDocumentosDesdeTemplate(params = {}) {
 
         await compactarDocumentoEntregaSpf03(documentId);
 
-        const firma = String(params.firmaPngBase64 || '')
-            .replace(/^data:image\/png;base64,/i, '')
-            .replace(/\s/g, '');
+        const firma = sinFirma
+            ? ''
+            : String(params.firmaPngBase64 || '')
+                .replace(/^data:image\/png;base64,/i, '')
+                .replace(/\s/g, '');
         if (firma.startsWith('iVBORw0KGgo')) {
             const buffer = Buffer.from(firma, 'base64');
             const publicada = await subirBufferImagenPublicaParaSlides(

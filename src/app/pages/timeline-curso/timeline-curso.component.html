@@ -2059,16 +2059,29 @@
                             <div *ngIf="curso?.estatus === 'completado'" class="text-success mb-3">
                               <i class="fas fa-check-circle mr-1"></i>Curso finalizado
                             </div>
-                            <button
-                              class="btn btn-success"
-                              type="button"
-                              [disabled]="finalizandoCapacitacion || curso?.estatus === 'completado'"
-                              (click)="finalizarCapacitacion()"
-                            >
-                              <span *ngIf="finalizandoCapacitacion" class="spinner-border spinner-border-sm mr-1" role="status" aria-hidden="true"></span>
-                              <i *ngIf="!finalizandoCapacitacion" class="fas fa-flag-checkered mr-1"></i>
-                              {{ finalizandoCapacitacion ? 'Finalizando…' : 'Finalizar Capacitación' }}
-                            </button>
+                            <div class="d-flex flex-column align-items-center" style="gap: 0.65rem;">
+                              <button
+                                class="btn btn-success"
+                                type="button"
+                                [disabled]="finalizandoCapacitacion || curso?.estatus === 'completado'"
+                                (click)="finalizarCapacitacion()"
+                              >
+                                <span *ngIf="finalizandoCapacitacion" class="spinner-border spinner-border-sm mr-1" role="status" aria-hidden="true"></span>
+                                <i *ngIf="!finalizandoCapacitacion" class="fas fa-flag-checkered mr-1"></i>
+                                {{ finalizandoCapacitacion ? 'Finalizando…' : 'Finalizar Capacitación' }}
+                              </button>
+                              <button
+                                *ngIf="esRoot && curso?.estatus !== 'completado'"
+                                class="btn btn-outline-danger"
+                                type="button"
+                                [disabled]="finalizandoCapacitacion"
+                                (click)="forzarFinalizarCapacitacion()"
+                                title="Solo root: cierra el curso sin validar pasos previos"
+                              >
+                                <i class="fas fa-bolt mr-1" aria-hidden="true"></i>
+                                Forzar finalización
+                              </button>
+                            </div>
                           </div>
 
                           <div class="timeline-editor-fullscreen" *ngIf="editorIntegradoPantallaCompletaVisible && editorIntegradoUrlActiva"
