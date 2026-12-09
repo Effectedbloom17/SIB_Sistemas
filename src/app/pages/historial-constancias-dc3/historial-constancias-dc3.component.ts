@@ -119,7 +119,6 @@ export class HistorialConstanciasDc3Component implements OnInit {
 
     try {
       await this.descargarDocumento(item, tipo);
-      await this.registrarHistorialDescarga(item, `historial_constancias_${tipo}`);
     } catch (err: any) {
       await Swal.fire({
         title: 'Error',
@@ -222,7 +221,11 @@ export class HistorialConstanciasDc3Component implements OnInit {
 
     const nombreArchivo = String(doc?.nombre_archivo || `${tipo}_${item?.inscripcion_id || 'documento'}.pdf`);
     return firstValueFrom(
-      this.backendServices.descargarArchivoHistorialConstanciasDc3(driveId, nombreArchivo)
+      this.backendServices.descargarArchivoHistorialConstanciasDc3(
+        driveId,
+        nombreArchivo,
+        Number(item?.programado_id || 0) || undefined
+      )
     );
   }
 

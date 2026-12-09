@@ -350,7 +350,7 @@
     display: flex;
     align-items: center;
     padding: 0.85rem 1rem;
-    color: #4a5568;
+    color: #38512F;
     border-radius: 0.75rem;
     transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     font-weight: 500;
@@ -384,12 +384,12 @@
       margin-right: 0.85rem;
       width: 24px;
       text-align: center;
-      color: #4a5568;
+      color: #38512F;
       transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     }
     
     .nav-link-text {
-      color: #4a5568;
+      color: #38512F;
       transition: all 0.3s ease;
     }
 
@@ -1003,6 +1003,50 @@
 
     &:hover {
       background: linear-gradient(135deg, #052e16 0%, #4ade80 100%) !important;
+      transform: translateX(3px);
+    }
+  }
+}
+
+// ESTUDIOS DE ILUMINACIÓN — tonos café (mismo acento de la interfaz)
+.nav-link.estudios-iluminacion-link {
+  &:hover:not(.active) {
+    background: linear-gradient(135deg, rgba(166, 125, 109, 0.12) 0%, rgba(184, 148, 132, 0.18) 100%) !important;
+    color: #8B6558 !important;
+    transform: translateX(5px);
+    box-shadow: 0 2px 8px rgba(166, 125, 109, 0.15) !important;
+
+    i {
+      color: #8B6558 !important;
+      transform: scale(1.15);
+    }
+
+    .nav-link-text {
+      color: #8B6558 !important;
+    }
+  }
+
+  &.active {
+    background: linear-gradient(135deg, #6E4A3E 0%, #A67D6D 55%, #B89484 100%) !important;
+    color: #fff !important;
+    box-shadow: 0 4px 15px rgba(166, 125, 109, 0.35) !important;
+
+    &::after {
+      background: #fff !important;
+      box-shadow: 0 0 0 0 rgba(166, 125, 109, 0.35) !important;
+    }
+
+    i {
+      color: #fff !important;
+    }
+
+    .nav-link-text {
+      color: #fff !important;
+      font-weight: 600;
+    }
+
+    &:hover {
+      background: linear-gradient(135deg, #5A3C32 0%, #A67D6D 50%, #C4A090 100%) !important;
       transform: translateX(3px);
     }
   }

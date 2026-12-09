@@ -110,7 +110,7 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
 
   /** Se conserva para el indicador propio del Historial de Gestión (siguiente paso). */
   indicadorCumplimiento: IndicadorCumplimientoControl = {
-    plazo_dias_habiles: 10,
+    plazo_dias_habiles: 11,
     entregadas_en_tiempo: 0,
     entregadas_fuera_tiempo: 0,
     pendientes_en_plazo: 0,
@@ -199,7 +199,7 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
   private actualizarIndicadorCumplimiento(res?: any): void {
     const ind = res?.indicador_cumplimiento;
     this.indicadorCumplimiento = {
-      plazo_dias_habiles: Number(ind?.plazo_dias_habiles) || 10,
+      plazo_dias_habiles: Number(ind?.plazo_dias_habiles) || 11,
       entregadas_en_tiempo: Number(ind?.entregadas_en_tiempo) || 0,
       entregadas_fuera_tiempo: Number(ind?.entregadas_fuera_tiempo) || 0,
       pendientes_en_plazo: Number(ind?.pendientes_en_plazo) || 0,
@@ -342,9 +342,9 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
 
   /**
    * Alerta visual de plazo de entrega (junto a Descarga):
-   * - Amarilla: quedan de 3 a 10 días hábiles (aún vigente)
+   * - Amarilla: quedan de 3 a 11 días hábiles (aún vigente)
    * - Roja: quedan menos de 3 días hábiles (aún vigente)
-   * - Expirada: ya pasó el límite de 10 días hábiles
+   * - Expirada: ya pasó el límite de 11 días hábiles (día 0 no cuenta)
    */
   alertaPlazo(registro: RegistroControlCapacitacion | null): AlertaPlazoEstatus | null {
     if (!registro) return null;
@@ -360,7 +360,7 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
     const diasNum = dias == null ? null : Number(dias);
     if (diasNum == null || Number.isNaN(diasNum)) return null;
     if (diasNum < 3) return 'roja';
-    if (diasNum <= 10) return 'amarilla';
+    if (diasNum <= 11) return 'amarilla';
     return null;
   }
 
@@ -374,14 +374,14 @@ export class ControlCapacitacionEmpresarialComponent implements OnInit, OnDestro
     if (alerta === 'expirada') {
       const vencidos = this.diasVencidosPlazo(registro);
       const textoDias = vencidos == null
-        ? 'ya pasó el plazo de 10 días hábiles'
+        ? 'ya pasó el plazo de 11 días hábiles'
         : (vencidos === 1 ? 'lleva 1 día vencido' : `lleva ${vencidos} días vencido`);
       return `Formato expirado: ${textoDias}. Límite: ${limite}`;
     }
     if (alerta === 'roja') {
       return `Plazo vigente: quedan ${dias ?? 0} día(s) hábil(es). Límite: ${limite}`;
     }
-    return `Plazo vigente: quedan ${dias} día(s) hábil(es) (de 3 a 10). Límite: ${limite}`;
+    return `Plazo vigente: quedan ${dias} día(s) hábil(es) (de 3 a 11). Límite: ${limite}`;
   }
 
   /** Días de calendario transcurridos desde el límite hasta hoy (México). */

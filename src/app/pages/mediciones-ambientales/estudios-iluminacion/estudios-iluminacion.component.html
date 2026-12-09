@@ -6,7 +6,9 @@
         <i class="fas fa-lightbulb"></i>
       </div>
       <h1 class="text-white mb-0 pe-header__title">Estudios de Iluminación</h1>
-      <p class="text-white pe-header__sub">Mediciones Ambientales · SP-F-25</p>
+      <p class="text-white pe-header__sub">
+        Mediciones Ambientales · {{ vista === 'nodos' ? codigoNodoActivo : 'SP-F-25 / SP-F-26' }}
+      </p>
     </div>
   </div>
 </div>
@@ -289,9 +291,12 @@
                 <div class="mi-estudio-card__top">
                   <div class="mi-estudio-card__icon"><i class="fas fa-lightbulb"></i></div>
                   <span class="mi-pill"
-                        [class.mi-pill--ok]="est.nodosEstado?.reconocimiento === 'completo'"
+                        [class.mi-pill--ok]="est.nodosEstado?.medicion === 'completo' || est.nodosEstado?.reconocimiento === 'completo'"
                         [class.mi-pill--warn]="est.nodosEstado?.reconocimiento !== 'completo'">
-                    {{ est.nodosEstado?.reconocimiento === 'completo' ? 'Reconocimiento listo' : 'En proceso' }}
+                    {{
+                      est.nodosEstado?.medicion === 'completo' ? 'Medición lista'
+                      : (est.nodosEstado?.reconocimiento === 'completo' ? 'Listo para medir' : 'En proceso')
+                    }}
                   </span>
                 </div>
                 <div class="mi-estudio-card__body">
@@ -301,10 +306,10 @@
                 <div class="mi-estudio-card__nodes">
                   <span *ngFor="let nodo of nodos"
                         class="mi-estudio-card__node"
-                        [class.is-done]="nodo.id === 'reconocimiento' && est.nodosEstado?.reconocimiento === 'completo'"
-                        [class.is-current]="nodo.id === 'reconocimiento' && est.nodosEstado?.reconocimiento !== 'completo'"
+                        [class.is-done]="est.nodosEstado?.[nodo.id] === 'completo'"
+                        [class.is-current]="est.nodosEstado?.[nodo.id] === 'en_proceso' || (nodo.id === 'reconocimiento' && est.nodosEstado?.reconocimiento !== 'completo')"
                         [title]="nodo.nombre">
-                    <i class="fas" [ngClass]="(nodo.id === 'reconocimiento' && est.nodosEstado?.reconocimiento === 'completo') ? 'fa-check' : nodo.icono"></i>
+                    <i class="fas" [ngClass]="est.nodosEstado?.[nodo.id] === 'completo' ? 'fa-check' : nodo.icono"></i>
                   </span>
                 </div>
                 <div class="mi-estudio-card__progress">
@@ -351,8 +356,8 @@
                         *ngFor="let nodo of nodos; let i = index"
                         [class.is-active]="nodoActivo === nodo.id"
                         [class.is-completed]="isNodoCompleto(nodo.id)"
-                        [class.is-locked]="nodo.id !== 'reconocimiento' && !isNodoCompleto(nodo.id)"
-                        [class.is-next]="nodo.id === 'medicion' && !isNodoCompleto(nodo.id) && nodoActivo !== 'medicion'"
+                        [class.is-locked]="isNodoBloqueado(nodo.id)"
+                        [class.is-next]="nodo.id === 'medicion' && !isNodoCompleto('medicion') && nodoActivo !== 'medicion'"
                         (click)="seleccionarNodo(nodo.id)">
                   <span class="mi-nodes__circle">
                     <i *ngIf="isNodoCompleto(nodo.id)" class="fas fa-check"></i>
@@ -372,10 +377,7 @@
           <div class="spf25-toolbar">
             <div class="spf25-toolbar__hint">
               <i class="fas fa-file-word"></i>
-              <span>
-                Vista editable del formato SP-F-25 · se guarda en Drive como el Word oficial
-                <em *ngIf="borradorLocalActivo" class="spf25-toolbar__draft">· borrador local activo</em>
-              </span>
+              <span>Vista editable del formato SP-F-25 · se guarda en Drive como el Word oficial</span>
             </div>
             <div class="spf25-toolbar__actions">
               <button type="button" class="spf25-btn spf25-btn--ghost" (click)="descargarPdf()" [disabled]="guardando">
@@ -387,6 +389,13 @@
                       [disabled]="guardando || !wordUrl"
                       title="{{ wordUrl ? 'Abrir en el editor integrado' : 'Guarda primero para generar el Word' }}">
                 <i class="fas fa-file-word"></i> Abrir Word
+              </button>
+              <button *ngIf="borradorLocalActivo"
+                      type="button"
+                      class="spf25-btn spf25-btn--draft-i"
+                      title="Borrador local en este equipo · cambios aún no publicados en el servidor"
+                      (click)="mostrarInfoBorradorLocal()">
+                <i class="fas fa-info-circle"></i>
               </button>
               <button type="button" class="spf25-btn spf25-btn--primary" (click)="guardar(false)" [disabled]="guardando">
                 <i class="fas" [ngClass]="guardando ? 'fa-spinner fa-spin' : 'fa-database'"></i> Guardar
@@ -726,6 +735,410 @@
             </section>
           </article>
         </div>
+
+        <!-- ── SP-F-26 · Resultados de la medición ─────────────────────── -->
+        <div class="spf25-desk spf26-desk" *ngIf="nodoActivo === 'medicion'">
+          <div class="spf25-toolbar">
+            <div class="spf25-toolbar__hint">
+              <i class="fas fa-file-excel"></i>
+              <span>Vista editable del formato SP-F-26 · se guarda en Drive como el Excel oficial</span>
+            </div>
+            <div class="spf25-toolbar__actions">
+              <button type="button" class="spf25-btn spf25-btn--ghost" (click)="descargarPdfMedicion()" [disabled]="guardando">
+                <i class="fas fa-file-pdf"></i> Descargar PDF
+              </button>
+              <button type="button"
+                      class="spf25-btn spf25-btn--ghost"
+                      (click)="abrirEditorSheet()"
+                      [disabled]="guardando || !sheetUrl"
+                      title="{{ sheetUrl ? 'Abrir en el editor integrado' : 'Guarda primero para generar el Excel' }}">
+                <i class="fas fa-file-excel"></i> Abrir Excel
+              </button>
+              <button *ngIf="borradorLocalActivo"
+                      type="button"
+                      class="spf25-btn spf25-btn--draft-i"
+                      title="Borrador local en este equipo · cambios aún no publicados en el servidor"
+                      (click)="mostrarInfoBorradorLocal()">
+                <i class="fas fa-info-circle"></i>
+              </button>
+              <button type="button" class="spf25-btn spf25-btn--primary" (click)="guardarMedicion(false)" [disabled]="guardando">
+                <i class="fas" [ngClass]="guardando ? 'fa-spinner fa-spin' : 'fa-database'"></i> Guardar
+              </button>
+              <button type="button" class="spf25-btn spf25-btn--ok" (click)="guardarMedicion(true)" [disabled]="guardando">
+                <i class="fas fa-check"></i> Completar nodo
+              </button>
+            </div>
+          </div>
+
+          <div *ngIf="cargando" class="spf25-loading">
+            <i class="fas fa-spinner fa-spin"></i>
+            <span>Cargando formato…</span>
+          </div>
+
+          <article class="spf25-sheet" *ngIf="!cargando" aria-label="SP-F-26 Resultados de la medición">
+            <header class="spf25-masthead" role="banner">
+              <div class="spf25-masthead__brand">
+                <img *ngIf="logoBiznagaOk"
+                     src="assets/img/logo_biznaga.png"
+                     alt="Biznaga"
+                     class="spf25-masthead__logo"
+                     (error)="onLogoBiznagaError()">
+                <div *ngIf="!logoBiznagaOk" class="spf25-masthead__brand-fallback" aria-hidden="true">
+                  <strong>BIZNAGA</strong>
+                  <small>Seguridad e Higiene Industrial &amp; Ambiental</small>
+                </div>
+              </div>
+              <div class="spf25-masthead__body">
+                <div class="spf25-masthead__center">
+                  <p class="spf25-masthead__clause">SISTEMA DE GESTIÓN DE CALIDAD</p>
+                  <h3 class="spf25-masthead__title">Resultados de la medición</h3>
+                </div>
+                <aside class="spf25-masthead__meta" aria-label="Control documental">
+                  <div class="spf25-masthead__meta-row"><em>Código</em><strong>SP-F-26</strong></div>
+                  <div class="spf25-masthead__meta-row"><em>Revisión</em><strong>00</strong></div>
+                  <div class="spf25-masthead__meta-row"><em>Fecha de rev.</em><strong>15-08-25</strong></div>
+                </aside>
+              </div>
+            </header>
+
+            <div class="spf25-sheet__heading-wrap">
+              <div class="spf25-sheet__heading-card">
+                <span class="spf25-sheet__heading-icon" aria-hidden="true">
+                  <i class="fas fa-ruler-combined"></i>
+                </span>
+                <div class="spf25-sheet__heading-copy">
+                  <div class="spf25-sheet__heading-row">
+                    <h2 class="spf25-sheet__heading">Evaluación de iluminación y factor de reflexión</h2>
+                    <span *ngIf="medicionCompletada" class="spf25-badge-ok"><i class="fas fa-check-circle"></i> Completado</span>
+                  </div>
+                  <p class="spf25-sheet__heading-sub">
+                    Formato SP-F-26 · NOM-025-STPS-2008. Las áreas y NMI se heredan del reconocimiento;
+                    captura mediciones en luxes, E1/E2 y el sistema calcula Kf y el resultado Cumple / No cumple.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Datos generales -->
+            <section class="spf25-block">
+              <div class="spf25-block__head">
+                <div class="spf25-aside-mark" aria-hidden="true">
+                  <span class="spf25-aside-mark__code">1</span>
+                </div>
+                <div class="spf25-aside-lead">
+                  <p class="spf25-block__lead">Datos generales del levantamiento.</p>
+                </div>
+              </div>
+              <div class="spf26-meta-grid">
+                <label class="spf26-field">
+                  <span>Empresa</span>
+                  <div class="spf26-empresa-fixed" [title]="nombreEmpresaMedicion || 'Empresa del estudio'">
+                    <i class="fas fa-building" aria-hidden="true"></i>
+                    <strong>{{ nombreEmpresaMedicion || '—' }}</strong>
+                  </div>
+                </label>
+                <label class="spf26-field">
+                  <span>Departamento</span>
+                  <input class="spf25-field spf25-field--writable" type="text"
+                         [(ngModel)]="medDepartamento"
+                         (ngModelChange)="programarBorradorMedicion()"
+                         placeholder="Área / departamento">
+                </label>
+                <label class="spf26-field">
+                  <span>Fecha</span>
+                  <input class="spf25-field spf25-field--writable" type="date"
+                         [(ngModel)]="medFecha"
+                         (ngModelChange)="programarBorradorMedicion()">
+                </label>
+                <div class="spf26-obs-row">
+                  <div class="spf26-field spf26-field--observadores">
+                    <span>
+                      Observador{{ observadoresLista.length === 1 ? '' : 'es' }}
+                      <em *ngIf="observadoresLista.length">· {{ observadoresLista.length }}</em>
+                    </span>
+                    <div class="spf26-obs"
+                         [class.is-focus]="obsInputFocused"
+                         (click)="focusObservadorInput()">
+                      <span class="spf26-obs__chip" *ngFor="let nombre of observadoresLista; let i = index">
+                        <i class="fas fa-user" aria-hidden="true"></i>
+                        <b>{{ nombre }}</b>
+                        <button type="button"
+                                class="spf26-obs__remove"
+                                title="Quitar observador"
+                                (click)="quitarObservador(i); $event.stopPropagation()">
+                          <i class="fas fa-times"></i>
+                        </button>
+                      </span>
+                      <input #obsInput
+                             class="spf26-obs__input"
+                             type="text"
+                             [(ngModel)]="medObservadorInput"
+                             (keydown)="onObservadorKeydown($event)"
+                             (blur)="onObservadorBlur()"
+                             (focus)="obsInputFocused = true"
+                             [attr.placeholder]="observadoresLista.length ? 'Otro nombre…' : 'Nombre del técnico'">
+                    </div>
+                  </div>
+                  <label class="spf26-field spf26-field--hora">
+                    <span>Hora inicio</span>
+                    <input class="spf25-field spf25-field--writable" type="time"
+                           [(ngModel)]="medHoraInicio"
+                           (ngModelChange)="programarBorradorMedicion()">
+                  </label>
+                  <label class="spf26-field spf26-field--hora">
+                    <span>Hora fin</span>
+                    <input class="spf25-field spf25-field--writable" type="time"
+                           [(ngModel)]="medHoraFin"
+                           (ngModelChange)="programarBorradorMedicion()">
+                  </label>
+                </div>
+              </div>
+            </section>
+
+            <!-- Luxómetro + límites -->
+            <section class="spf25-block">
+              <div class="spf25-block__head">
+                <div class="spf25-aside-mark" aria-hidden="true">
+                  <span class="spf25-aside-mark__code">2</span>
+                </div>
+                <div class="spf25-aside-lead">
+                  <p class="spf25-block__lead">
+                    Luxómetro utilizado y niveles máximos permisibles del factor de reflexión.
+                  </p>
+                </div>
+              </div>
+              <div class="spf26-equip-grid">
+                <div class="spf26-equip-card">
+                  <header><i class="fas fa-tachometer-alt"></i> Luxómetro</header>
+                  <div class="spf26-equip-card__body spf26-equip-card__body--fixed">
+                    <div class="spf26-lux-fixed">
+                      <span class="spf26-lux-fixed__label">Marca</span>
+                      <strong>{{ luxometroFijo.marca }}</strong>
+                    </div>
+                    <div class="spf26-lux-fixed">
+                      <span class="spf26-lux-fixed__label">Modelo</span>
+                      <strong>{{ luxometroFijo.modelo }}</strong>
+                    </div>
+                    <div class="spf26-lux-fixed">
+                      <span class="spf26-lux-fixed__label">No. de Serie</span>
+                      <strong>{{ luxometroFijo.serie }}</strong>
+                    </div>
+                  </div>
+                </div>
+                <div class="spf26-equip-card spf26-equip-card--limits">
+                  <header><i class="fas fa-percentage"></i> Factor de reflexión (máx.)</header>
+                  <div class="spf26-equip-card__body">
+                    <label class="spf26-field">
+                      <span>Paredes</span>
+                      <div class="spf25-unit-field">
+                        <input class="spf25-field spf25-field--center spf25-field--writable"
+                               type="number" min="0" max="100" step="1"
+                               [(ngModel)]="medMaxParedes"
+                               (ngModelChange)="onMaxReflexionChange('paredes')">
+                        <span class="spf25-unit-field__suffix">%</span>
+                      </div>
+                    </label>
+                    <label class="spf26-field">
+                      <span>Plano de trabajo</span>
+                      <div class="spf25-unit-field">
+                        <input class="spf25-field spf25-field--center spf25-field--writable"
+                               type="number" min="0" max="100" step="1"
+                               [(ngModel)]="medMaxPlano"
+                               (ngModelChange)="onMaxReflexionChange('plano')">
+                        <span class="spf25-unit-field__suffix">%</span>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Tabla de mediciones -->
+            <section class="spf25-block spf25-block--last">
+              <div class="spf25-block__head">
+                <div class="spf25-aside-mark" aria-hidden="true">
+                  <span class="spf25-aside-mark__code">3</span>
+                </div>
+                <div class="spf25-aside-lead">
+                  <p class="spf25-block__lead">
+                    Evaluación de los niveles de iluminación y del factor de reflexión por área.
+                  </p>
+                </div>
+              </div>
+
+              <div class="spf26-eval-toolbar">
+                <button type="button" class="spf25-btn spf25-btn--ghost" (click)="abrirAyudaTabla1()">
+                  <i class="fas fa-table"></i> Ver Tabla 1 · NOM-025
+                </button>
+                <button type="button"
+                        class="spf25-add-row"
+                        (click)="agregarFilaMedicionManual()"
+                        [disabled]="!puedeAgregarFilaMedicion()">
+                  <i class="fas fa-plus"></i> Agregar evaluación
+                </button>
+              </div>
+
+              <div class="spf26-empty" *ngIf="!medicionFilas.length">
+                <i class="fas fa-link"></i>
+                <div>
+                  <strong>Sin evaluaciones aún</strong>
+                  <p>
+                    Las áreas del reconocimiento (apartado B) aparecen aquí automáticamente.
+                    También puedes agregar evaluaciones de forma manual.
+                  </p>
+                  <div class="spf26-empty__actions">
+                    <button type="button" class="spf25-btn spf25-btn--primary" (click)="seleccionarNodo('reconocimiento')">
+                      Ir a Reconocimiento
+                    </button>
+                    <button type="button" class="spf25-btn spf25-btn--ghost" (click)="agregarFilaMedicionManual()">
+                      <i class="fas fa-plus"></i> Agregar manual
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="spf26-table-wrap" *ngIf="medicionFilas.length">
+                <table class="spf26-table spf26-table--tarea" aria-label="Evaluación por tarea visual">
+                  <thead>
+                    <tr class="spf26-table__group">
+                      <th class="spf26-table__num" rowspan="2">#</th>
+                      <th colspan="4">Evaluación de los niveles de iluminación</th>
+                      <th colspan="4">Evaluación del factor de reflexión</th>
+                      <th class="spf26-table__actions" rowspan="2"></th>
+                    </tr>
+                    <tr>
+                      <th class="spf26-table__tarea-col">Tarea visual del puesto</th>
+                      <th class="spf26-table__narrow">NMI*</th>
+                      <th class="spf26-table__narrow">Medición</th>
+                      <th class="spf26-table__result">Resultado</th>
+                      <th class="spf26-table__narrow">E1</th>
+                      <th class="spf26-table__narrow">E2</th>
+                      <th class="spf26-table__narrow">Kf</th>
+                      <th class="spf26-table__result">Resultado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr *ngFor="let fila of medicionFilas; let i = index; trackBy: trackByFilaMedicion">
+                      <td class="spf26-table__num">{{ i + 1 }}</td>
+                      <td class="spf26-table__tarea-cell">
+                        <div class="spf26-tarea-head">
+                          <span class="spf26-area-tag" *ngIf="fila.clave && !fila.manual" [title]="areaTrabajoDeFila(fila)">
+                            {{ etiquetaCortaArea(fila.clave) }}
+                          </span>
+                          <select *ngIf="fila.manual"
+                                  class="spf25-field spf25-field--writable spf26-select-area"
+                                  [(ngModel)]="fila.clave"
+                                  (ngModelChange)="onMedicionAreaManual(fila)">
+                            <option value="">Seleccionar área NOM-025…</option>
+                            <option *ngFor="let a of areasDisponiblesMedicion(fila)" [value]="a.clave">
+                              {{ a.etiquetaCorta || a.areaTrabajo }}
+                            </option>
+                          </select>
+                          <button type="button"
+                                  class="spf26-help-btn"
+                                  *ngIf="fila.clave"
+                                  [class.is-open]="ayudaFilaVisible(i)"
+                                  title="Ver ayuda Tabla 1 · área de trabajo"
+                                  (click)="toggleAyudaFila(i)">
+                            <i class="fas fa-info-circle"></i>
+                          </button>
+                        </div>
+
+                        <!-- Ayuda visual Tabla 1 (tarea / área / NMI) — visible por defecto -->
+                        <div class="spf26-nom-alert" *ngIf="fila.clave && ayudaFilaVisible(i)">
+                          <div class="spf26-nom-alert__head">
+                            <i class="fas fa-book-open"></i>
+                            <strong>Tabla 1 · NOM-025-STPS-2008 · cómo se interpreta</strong>
+                          </div>
+                          <div class="spf26-nom-alert__grid">
+                            <div>
+                              <em>Tarea visual del puesto</em>
+                              <p>{{ fila.tareaVisual || '—' }}</p>
+                            </div>
+                            <div>
+                              <em>Área de trabajo</em>
+                              <p>{{ areaTrabajoDeFila(fila) || '—' }}</p>
+                            </div>
+                            <div class="spf26-nom-alert__lux">
+                              <em>NMI (lux)</em>
+                              <b>{{ fila.nmi != null ? fila.nmi : '—' }}</b>
+                            </div>
+                          </div>
+                        </div>
+
+                        <textarea class="spf25-field spf25-field--writable spf26-tarea"
+                                  rows="3"
+                                  [(ngModel)]="fila.tareaVisual"
+                                  (ngModelChange)="programarBorradorMedicion()"
+                                  placeholder="Tarea visual del puesto de trabajo…"></textarea>
+                      </td>
+                      <td>
+                        <input class="spf25-field spf25-field--center spf25-field--writable"
+                               type="number" min="0" step="1"
+                               [(ngModel)]="fila.nmi"
+                               (ngModelChange)="recalcularFilasMedicion(); programarBorradorMedicion()"
+                               placeholder="lux">
+                      </td>
+                      <td>
+                        <input class="spf25-field spf25-field--center spf25-field--writable"
+                               type="number" min="0" step="1"
+                               [(ngModel)]="fila.medicionLux"
+                               (ngModelChange)="recalcularFilasMedicion(); programarBorradorMedicion()"
+                               placeholder="lux">
+                      </td>
+                      <td>
+                        <span class="spf26-chip"
+                              [class.is-ok]="fila.resultadoIlum === 'Cumple'"
+                              [class.is-bad]="fila.resultadoIlum === 'No cumple'">
+                          {{ fila.resultadoIlum || '—' }}
+                        </span>
+                      </td>
+                      <td>
+                        <input class="spf25-field spf25-field--center spf25-field--writable"
+                               type="number" min="0" step="1"
+                               [(ngModel)]="fila.e1"
+                               (ngModelChange)="recalcularFilasMedicion(); programarBorradorMedicion()"
+                               placeholder="lux">
+                      </td>
+                      <td>
+                        <input class="spf25-field spf25-field--center spf25-field--writable"
+                               type="number" min="0" step="1"
+                               [(ngModel)]="fila.e2"
+                               (ngModelChange)="recalcularFilasMedicion(); programarBorradorMedicion()"
+                               placeholder="lux">
+                      </td>
+                      <td class="spf26-table__kf">
+                        <strong>{{ fila.kf != null ? fila.kf : '—' }}</strong>
+                        <small *ngIf="fila.kf != null">%</small>
+                      </td>
+                      <td>
+                        <span class="spf26-chip"
+                              [class.is-ok]="fila.resultadoRefl === 'Cumple'"
+                              [class.is-bad]="fila.resultadoRefl === 'No cumple'">
+                          {{ fila.resultadoRefl || '—' }}
+                        </span>
+                      </td>
+                      <td class="spf26-table__actions">
+                        <button *ngIf="fila.manual"
+                                type="button"
+                                class="spf25-icon-btn"
+                                title="Quitar evaluación manual"
+                                (click)="eliminarFilaMedicionManual(i)">
+                          <i class="fas fa-times"></i>
+                        </button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <p class="spf26-footnote" *ngIf="medicionFilas.length">
+                *NMI: Niveles Mínimos de Iluminación · Kf = (E2 / E1) × 100
+                · Filas del reconocimiento + evaluaciones manuales · el área NOM-025 sí se escribe en el Excel.
+              </p>
+            </section>
+          </article>
+        </div>
       </ng-container>
 
     </div>
@@ -816,6 +1229,77 @@
               [src]="editorWordUrlSafe"
               title="Editor SP-F-25"
               (load)="onEditorWordCargado()"></iframe>
+    </div>
+  </section>
+</div>
+
+<!-- Editor integrado del Excel SP-F-26 -->
+<div class="spf25-editor" *ngIf="editorSheetAbierto" role="dialog" aria-modal="true" aria-label="Editor integrado SP-F-26">
+  <div class="spf25-editor__backdrop" (click)="cerrarEditorSheet()"></div>
+  <section class="spf25-editor__panel">
+    <header class="spf25-editor__head">
+      <div class="spf25-editor__title-wrap">
+        <span class="spf25-editor__icon"><i class="fas fa-file-excel"></i></span>
+        <div>
+          <strong>Editor integrado</strong>
+          <small>SP-F-26 · Resultados de la medición</small>
+        </div>
+      </div>
+      <div class="spf25-editor__actions">
+        <a *ngIf="sheetUrl" class="spf25-btn spf25-btn--ghost spf25-btn--on-dark" [href]="sheetUrl" target="_blank" rel="noopener">
+          <i class="fas fa-external-link-alt"></i> Abrir en pestaña
+        </a>
+        <button type="button" class="spf25-visor__close" (click)="cerrarEditorSheet()">
+          <i class="fas fa-times"></i>
+          <span>Cerrar</span>
+        </button>
+      </div>
+    </header>
+    <div class="spf25-editor__body">
+      <div class="spf25-editor__loading" *ngIf="editorSheetCargando">
+        <i class="fas fa-spinner fa-spin"></i>
+        <span>Cargando hoja de cálculo…</span>
+      </div>
+      <iframe *ngIf="editorSheetUrlSafe"
+              class="spf25-editor__iframe"
+              [src]="editorSheetUrlSafe"
+              title="Editor SP-F-26"
+              (load)="onEditorSheetCargado()"></iframe>
+    </div>
+  </section>
+</div>
+
+<!-- Ayuda visual · Tabla 1 NOM-025 -->
+<div class="spf26-tabla1" *ngIf="ayudaTabla1Abierta" role="dialog" aria-modal="true" aria-label="Tabla 1 NOM-025">
+  <div class="spf26-tabla1__backdrop" (click)="cerrarAyudaTabla1()"></div>
+  <section class="spf26-tabla1__panel">
+    <header class="spf26-tabla1__head">
+      <div>
+        <strong>Tabla 1 · Niveles de iluminación</strong>
+        <small>NOM-025-STPS-2008 · Capítulo 7 · Ayuda visual de tarea / área / NMI</small>
+      </div>
+      <button type="button" class="spf25-visor__close" (click)="cerrarAyudaTabla1()">
+        <i class="fas fa-times"></i>
+        <span>Cerrar</span>
+      </button>
+    </header>
+    <div class="spf26-tabla1__body">
+      <table>
+        <thead>
+          <tr>
+            <th>Tarea visual del puesto de trabajo</th>
+            <th>Área de trabajo</th>
+            <th class="spf26-tabla1__lux">Niveles mínimos (lux)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let a of areas">
+            <td>{{ a.tareaVisual }}</td>
+            <td>{{ a.areaTrabajo }}</td>
+            <td class="spf26-tabla1__lux"><b>{{ a.luxMinimos }}</b></td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </section>
 </div>

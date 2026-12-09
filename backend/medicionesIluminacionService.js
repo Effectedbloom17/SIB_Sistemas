@@ -6,6 +6,7 @@ const catalog = require('./medicionesIluminacionCatalog');
 
 const TABLA_ESTUDIOS = 'mediciones_iluminacion';
 const TABLA_RECONOCIMIENTO = 'medicion_iluminacion_reconocimiento';
+const TABLA_MEDICION = 'medicion_iluminacion_resultados';
 
 let tablaLista = false;
 
@@ -86,6 +87,40 @@ async function asegurarTablas(pool) {
             PRIMARY KEY (id),
             UNIQUE KEY uk_med_ilu_rec_medicion (medicion_id),
             CONSTRAINT fk_med_ilu_rec_estudio
+                FOREIGN KEY (medicion_id) REFERENCES \`${TABLA_ESTUDIOS}\` (id)
+                ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`${TABLA_MEDICION}\` (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            medicion_id INT UNSIGNED NOT NULL,
+            empresa VARCHAR(255) NULL,
+            departamento VARCHAR(255) NULL,
+            fecha VARCHAR(32) NULL,
+            observador VARCHAR(255) NULL,
+            hora_inicio VARCHAR(32) NULL,
+            hora_fin VARCHAR(32) NULL,
+            luxometro_marca VARCHAR(120) NULL,
+            luxometro_modelo VARCHAR(120) NULL,
+            luxometro_serie VARCHAR(120) NULL,
+            max_paredes DECIMAL(8,2) NULL,
+            max_plano_trabajo DECIMAL(8,2) NULL,
+            filas JSON NULL,
+            sheet_sistema_drive_id VARCHAR(128) NULL,
+            sheet_sistema_url VARCHAR(512) NULL,
+            pdf_drive_file_id VARCHAR(128) NULL,
+            pdf_nombre VARCHAR(255) NULL,
+            plantilla_origen_drive_id VARCHAR(128) NULL,
+            plantilla_contenido_version INT NOT NULL DEFAULT 0,
+            plantilla_sync JSON NULL,
+            completado TINYINT(1) NOT NULL DEFAULT 0,
+            actualizado_por VARCHAR(120) NULL,
+            creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            actualizado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uk_med_ilu_res_medicion (medicion_id),
+            CONSTRAINT fk_med_ilu_res_estudio
                 FOREIGN KEY (medicion_id) REFERENCES \`${TABLA_ESTUDIOS}\` (id)
                 ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
@@ -423,13 +458,188 @@ async function guardarReconocimiento(pool, medicionId, payload = {}, usuario = n
         ]
     );
 
-    const nodos = { ...estudio.nodosEstado, reconocimiento: completado ? 'completo' : 'en_proceso' };
+    const nodos = {
+        ...estudio.nodosEstado,
+        reconocimiento: completado ? 'completo' : 'en_proceso'
+    };
+    if (completado && (nodos.medicion === 'bloqueado' || !nodos.medicion)) {
+        nodos.medicion = 'pendiente';
+    }
     await pool.query(
         `UPDATE \`${TABLA_ESTUDIOS}\` SET nodos_estado = ? WHERE id = ?`,
         [JSON.stringify(nodos), Number(medicionId)]
     );
 
     return obtenerReconocimiento(pool, medicionId);
+}
+
+function mapMedicion(row) {
+    if (!row) {
+        return {
+            id: null,
+            medicionId: null,
+            empresa: '',
+            departamento: '',
+            fecha: '',
+            observador: '',
+            horaInicio: '',
+            horaFin: '',
+            luxometroMarca: '',
+            luxometroModelo: '',
+            luxometroSerie: '',
+            maxParedes: 60,
+            maxPlanoTrabajo: 50,
+            filas: [],
+            sheetSistemaDriveId: null,
+            sheetSistemaUrl: null,
+            pdfDriveFileId: null,
+            pdfNombre: null,
+            plantillaOrigenDriveId: null,
+            plantillaContenidoVersion: 0,
+            plantillaSync: null,
+            completado: false
+        };
+    }
+    return {
+        id: row.id,
+        medicionId: row.medicion_id,
+        empresa: row.empresa || '',
+        departamento: row.departamento || '',
+        fecha: row.fecha || '',
+        observador: row.observador || '',
+        horaInicio: row.hora_inicio || '',
+        horaFin: row.hora_fin || '',
+        luxometroMarca: row.luxometro_marca || '',
+        luxometroModelo: row.luxometro_modelo || '',
+        luxometroSerie: row.luxometro_serie || '',
+        maxParedes: row.max_paredes != null ? Number(row.max_paredes) : 60,
+        maxPlanoTrabajo: row.max_plano_trabajo != null ? Number(row.max_plano_trabajo) : 50,
+        filas: safeJsonParse(row.filas, []) || [],
+        sheetSistemaDriveId: row.sheet_sistema_drive_id || null,
+        sheetSistemaUrl: row.sheet_sistema_url || null,
+        pdfDriveFileId: row.pdf_drive_file_id || null,
+        pdfNombre: row.pdf_nombre || null,
+        plantillaOrigenDriveId: row.plantilla_origen_drive_id || null,
+        plantillaContenidoVersion: Number(row.plantilla_contenido_version || 0),
+        plantillaSync: safeJsonParse(row.plantilla_sync, null),
+        completado: !!row.completado,
+        actualizadoPor: row.actualizado_por || null,
+        actualizadoEn: row.actualizado_en
+    };
+}
+
+async function obtenerMedicion(pool, medicionId) {
+    await asegurarTablas(pool);
+    const [rows] = await pool.query(
+        `SELECT * FROM \`${TABLA_MEDICION}\` WHERE medicion_id = ? LIMIT 1`,
+        [Number(medicionId)]
+    );
+    return mapMedicion(rows[0] || null);
+}
+
+async function guardarMedicion(pool, medicionId, payload = {}, usuario = null) {
+    await asegurarTablas(pool);
+    const estudio = await obtenerEstudio(pool, medicionId);
+    if (!estudio) {
+        const err = new Error('Estudio no encontrado');
+        err.status = 404;
+        throw err;
+    }
+
+    const actual = await obtenerMedicion(pool, medicionId);
+    const filas = Array.isArray(payload.filas) ? payload.filas : (actual.filas || []);
+    const completado = payload.completado !== undefined
+        ? !!payload.completado
+        : !!actual.completado;
+
+    const pick = (key, fallback = '') => (
+        payload[key] !== undefined ? String(payload[key] ?? '').trim() : String(actual[key] || fallback)
+    );
+    const pickNum = (key, fallback) => {
+        if (payload[key] !== undefined && payload[key] !== null && payload[key] !== '') {
+            const n = Number(payload[key]);
+            return Number.isFinite(n) ? n : fallback;
+        }
+        return actual[key] != null ? Number(actual[key]) : fallback;
+    };
+
+    await pool.query(
+        `INSERT INTO \`${TABLA_MEDICION}\`
+         (medicion_id, empresa, departamento, fecha, observador, hora_inicio, hora_fin,
+          luxometro_marca, luxometro_modelo, luxometro_serie,
+          max_paredes, max_plano_trabajo, filas, completado, actualizado_por)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+            empresa = VALUES(empresa),
+            departamento = VALUES(departamento),
+            fecha = VALUES(fecha),
+            observador = VALUES(observador),
+            hora_inicio = VALUES(hora_inicio),
+            hora_fin = VALUES(hora_fin),
+            luxometro_marca = VALUES(luxometro_marca),
+            luxometro_modelo = VALUES(luxometro_modelo),
+            luxometro_serie = VALUES(luxometro_serie),
+            max_paredes = VALUES(max_paredes),
+            max_plano_trabajo = VALUES(max_plano_trabajo),
+            filas = VALUES(filas),
+            completado = VALUES(completado),
+            actualizado_por = VALUES(actualizado_por)`,
+        [
+            Number(medicionId),
+            pick('empresa', estudio.nombreEmpresa || ''),
+            pick('departamento'),
+            pick('fecha'),
+            pick('observador'),
+            pick('horaInicio'),
+            pick('horaFin'),
+            pick('luxometroMarca'),
+            pick('luxometroModelo'),
+            pick('luxometroSerie'),
+            pickNum('maxParedes', 60),
+            pickNum('maxPlanoTrabajo', 50),
+            JSON.stringify(filas),
+            completado ? 1 : 0,
+            usuario || null
+        ]
+    );
+
+    const nodos = {
+        ...estudio.nodosEstado,
+        medicion: completado ? 'completo' : 'en_proceso'
+    };
+    if (completado && (nodos.informe === 'bloqueado' || !nodos.informe)) {
+        nodos.informe = 'pendiente';
+    }
+    await pool.query(
+        `UPDATE \`${TABLA_ESTUDIOS}\` SET nodos_estado = ? WHERE id = ?`,
+        [JSON.stringify(nodos), Number(medicionId)]
+    );
+
+    return obtenerMedicion(pool, medicionId);
+}
+
+async function persistirMetaSheetMedicion(pool, medicionId, meta = {}) {
+    await pool.query(
+        `UPDATE \`${TABLA_MEDICION}\`
+         SET sheet_sistema_drive_id = COALESCE(?, sheet_sistema_drive_id),
+             sheet_sistema_url = COALESCE(?, sheet_sistema_url),
+             pdf_drive_file_id = COALESCE(?, pdf_drive_file_id),
+             pdf_nombre = COALESCE(?, pdf_nombre),
+             plantilla_origen_drive_id = COALESCE(?, plantilla_origen_drive_id),
+             plantilla_contenido_version = COALESCE(?, plantilla_contenido_version),
+             plantilla_sync = COALESCE(?, plantilla_sync)
+         WHERE medicion_id = ?`,
+        [
+            meta.sheetSistemaDriveId ?? null,
+            meta.sheetSistemaUrl ?? null,
+            meta.pdfDriveFileId ?? null,
+            meta.pdfNombre ?? null,
+            meta.plantillaOrigenDriveId ?? null,
+            meta.plantillaContenidoVersion ?? null,
+            meta.plantillaSync ? JSON.stringify(meta.plantillaSync) : null,
+            Number(medicionId)
+        ]
+    );
 }
 
 async function persistirMetaWord(pool, medicionId, meta = {}) {
@@ -463,10 +673,13 @@ module.exports = {
     listarEstudiosEmpresa,
     obtenerEstudio,
     obtenerReconocimiento,
+    obtenerMedicion,
     crearEstudio,
     actualizarCarpetasDrive,
     guardarReconocimiento,
+    guardarMedicion,
     persistirMetaWord,
+    persistirMetaSheetMedicion,
     sanitizarNombreEmpresaCarpeta,
     anioActualMexico,
     nodosEstadoDefault

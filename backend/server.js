@@ -15919,7 +15919,7 @@ app.post('/api/cursos-programados/:programadoId/generar-constancias-v2', async (
 
         logV2('INFO', `COMPLETADO en ${duracion}s. ${mensaje}`);
 
-        // Si el curso pasó a Generadas, inicia el plazo de 10 días hábiles para entrega.
+        // Si el curso pasó a Generadas, inicia el plazo de 11 días hábiles para entrega (día 0 no cuenta).
         if (totalExitosos > 0) {
             try {
                 await sincronizarPlazoEntregaCursoProgramado(pool, programadoId, { usarAhoraSiFalta: true });
@@ -16363,7 +16363,7 @@ app.get('/api/cursos-programados/:programadoId/documentos-individuales-zip', asy
     }
 });
 
-app.get('/api/cursos-programados/:programadoId/constancias-combinadas-pdf', async (req, res) => {
+app.get('/api/cursos-programados/:programadoId/constancias-combinadas-pdf', authMiddleware, async (req, res) => {
     try {
         const { programadoId } = req.params;
         const cursoIdParam = Number(req.query.curso_id);
@@ -16517,7 +16517,7 @@ app.get('/api/cursos-programados/:programadoId/constancias-combinadas-pdf', asyn
     }
 });
 
-app.post('/api/cursos-programados/:programadoId/registrar-descarga-constancias-dc3', async (req, res) => {
+app.post('/api/cursos-programados/:programadoId/registrar-descarga-constancias-dc3', authMiddleware, async (req, res) => {
     try {
         const data = await registrarHistorialDescargaConstanciasDc3(pool, req.params.programadoId, req);
         return res.json({
@@ -16537,7 +16537,7 @@ app.post('/api/cursos-programados/:programadoId/registrar-descarga-constancias-d
     }
 });
 
-app.get('/api/cursos-programados/:programadoId/historial-descarga-constancias-dc3', async (req, res) => {
+app.get('/api/cursos-programados/:programadoId/historial-descarga-constancias-dc3', authMiddleware, async (req, res) => {
     try {
         const programadoId = Number(req.params.programadoId || 0);
         if (!programadoId) {
@@ -16738,7 +16738,7 @@ app.post(
     }
 );
 
-app.get('/api/cursos-programados/:programadoId/dc3-combinados-pdf', async (req, res) => {
+app.get('/api/cursos-programados/:programadoId/dc3-combinados-pdf', authMiddleware, async (req, res) => {
     try {
         const { programadoId } = req.params;
                 const cursoIdParam = Number(req.query.curso_id);
@@ -16994,7 +16994,7 @@ app.post('/api/cursos-programados/:programadoId/constancias-dc3/baja-participant
     }
 });
 
-app.get('/api/historial-constancias-dc3', async (req, res) => {
+app.get('/api/historial-constancias-dc3', authMiddleware, async (req, res) => {
     try {
         const terminoRaw = String(req.query.folio || req.query.q || '').trim();
         if (!terminoRaw) {
@@ -17094,12 +17094,14 @@ app.get('/api/historial-constancias-dc3', async (req, res) => {
     }
 });
 
-app.get('/api/historial-constancias-dc3/archivo/:driveFileId', async (req, res) => {
+app.get('/api/historial-constancias-dc3/archivo/:driveFileId', authMiddleware, async (req, res) => {
     try {
         const driveFileId = String(req.params.driveFileId || '').trim();
         if (!driveFileId || !/^[a-zA-Z0-9_-]{10,}$/.test(driveFileId)) {
             return res.status(400).json({ success: false, message: 'drive_file_id inválido' });
         }
+
+        const programadoId = Number(req.query.programado_id || 0);
 
         const nombreRaw = String(req.query.nombre || 'documento.pdf').trim();
         const nombreSeguro = nombreRaw.replace(/[\r\n"\\/:*?<>|]+/g, '_') || 'documento.pdf';
@@ -17114,6 +17116,10 @@ app.get('/api/historial-constancias-dc3/archivo/:driveFileId', async (req, res) 
             && fileBuffer[1] === 0x50
             && fileBuffer[2] === 0x44
             && fileBuffer[3] === 0x46;
+
+        if (programadoId > 0) {
+            await intentarRegistrarHistorialDescargaConstancias(req, programadoId);
+        }
 
         res.setHeader('Content-Type', esPdf ? 'application/pdf' : 'application/octet-stream');
         res.setHeader('Content-Disposition', `attachment; filename="${nombreSeguro}"`);
@@ -23119,7 +23125,8 @@ function copiarEstructuraHojaTemplate(origen, destino, maxRows = 80, maxCols = C
 }
 
 const ESTATUS_CONTROL_ENTREGADO_PENDIENTE_ACUSE = 'Entregado, pendiente de acuse';
-const PLAZO_ENTREGA_DIAS_HABILES = 10;
+/** Días hábiles posteriores al día de generación (día 0 no cuenta). */
+const PLAZO_ENTREGA_DIAS_HABILES = 11;
 
 function estatusAcreditacionesControl(participantes, acreditaciones, tieneEntregaDocumentos, pendienteAcuse = false) {
     // SP-F-03 firmado implica entrega documental: prevalece sobre estatus históricos incompletos en BD.
@@ -23151,7 +23158,10 @@ function esFinDeSemanaFecha(fecha) {
     return day === 0 || day === 6;
 }
 
-/** Suma N días hábiles (lun–vie) a partir de la fecha base; no cuenta sábados ni domingos. */
+/**
+ * Suma N días hábiles (lun–vie) DESPUÉS de la fecha base.
+ * El día base (día 0 / generación) no se cuenta; tampoco sábados ni domingos.
+ */
 function agregarDiasHabiles(fechaBase, dias) {
     const result = new Date(fechaBase.getTime());
     let restantes = Math.max(0, Number(dias) || 0);
@@ -24166,6 +24176,7 @@ async function obtenerMetricasOperativasDashboard(options = {}) {
 
     await asegurarColumnasHistorialDescargasCursoProgramado(pool);
     await asegurarColumnasPendienteAcuseCursoProgramado(pool);
+    await asegurarColumnasPlazoEntregaCursoProgramado(pool);
 
     const filterClauses = ['cp.estatus != ?', 'YEAR(COALESCE(cp.fecha_inicio, cp.fecha_fin, cp.created_at)) = ?'];
     const filterParams = ['cancelado', anio];
@@ -24188,6 +24199,8 @@ async function obtenerMetricasOperativasDashboard(options = {}) {
             cp.created_at,
             MONTH(COALESCE(cp.fecha_inicio, cp.fecha_fin, cp.created_at)) AS mes_num,
             cp.ultima_descarga_constancias_fecha,
+            DATE_FORMAT(cp.fecha_inicio_plazo_entrega, '%Y-%m-%d %H:%i:%s') AS fecha_inicio_plazo_entrega,
+            DATE_FORMAT(cp.fecha_cierre_plazo_entrega, '%Y-%m-%d %H:%i:%s') AS fecha_cierre_plazo_entrega,
             COALESCE(cp.entregado_pendiente_acuse, 0) AS entregado_pendiente_acuse,
             COALESCE(participantes.total_participantes, 0) AS total_participantes,
             COALESCE(acreditaciones.total_acreditaciones, 0) AS total_acreditaciones,
@@ -24233,7 +24246,10 @@ async function obtenerMetricasOperativasDashboard(options = {}) {
         constanciasNoRealizadas: 0,
         constanciasDescargadas: 0,
         constanciasGeneradas: 0,
-        sinParticipantes: 0
+        sinParticipantes: 0,
+        entregasDentroPlazo: 0,
+        fueraDePlazo: 0,
+        plazoDiasHabiles: PLAZO_ENTREGA_DIAS_HABILES
     };
 
     const mensualMap = new Map();
@@ -24268,6 +24284,25 @@ async function obtenerMetricasOperativasDashboard(options = {}) {
         const pendienteAcuse = Boolean(Number(row.entregado_pendiente_acuse || 0));
         const estatusConstancia = estatusAcreditacionesControl(participantes, acreditaciones, tieneEntregaDocumentos, pendienteAcuse);
         const descargada = Boolean(row.ultima_descarga_constancias_fecha);
+
+        if (
+            estatusConstancia === 'Generadas'
+            || estatusConstancia === ESTATUS_CONTROL_ENTREGADO_PENDIENTE_ACUSE
+            || estatusConstancia === 'Entregadas'
+        ) {
+            const plazo = evaluarCumplimientoPlazoEntrega(
+                row.fecha_inicio_plazo_entrega,
+                row.fecha_cierre_plazo_entrega
+            );
+            if (plazo.cumplimiento_plazo === 'en_tiempo') {
+                resumen.entregasDentroPlazo++;
+            } else if (
+                plazo.cumplimiento_plazo === 'fuera_tiempo'
+                || plazo.cumplimiento_plazo === 'pendiente_fuera_tiempo'
+            ) {
+                resumen.fueraDePlazo++;
+            }
+        }
 
         if (estatus === 'programado') {
             resumen.totalProgramados++;

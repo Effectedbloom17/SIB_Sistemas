@@ -1,10 +1,12 @@
 /**
- * Rutas API · Mediciones Ambientales / Estudios de Iluminación / SP-F-25
+ * Rutas API · Mediciones Ambientales / Estudios de Iluminación
+ * SP-F-25 (Reconocimiento) · SP-F-26 (Resultados de la medición)
  */
 
 const multer = require('multer');
 const medicionesService = require('./medicionesIluminacionService');
 const spF25 = require('./medicionesIluminacionSpF25Service');
+const spF26 = require('./medicionesIluminacionSpF26Service');
 
 const uploadMemoria = multer({
     storage: multer.memoryStorage(),
@@ -90,7 +92,14 @@ function registrarRutasMedicionesIluminacion(app, deps) {
                 return res.status(404).json({ success: false, message: 'Estudio no encontrado' });
             }
             const reconocimiento = await medicionesService.obtenerReconocimiento(pool, estudio.id);
-            res.json({ success: true, estudio, reconocimiento, areas: medicionesService.listarAreas() });
+            const medicion = await medicionesService.obtenerMedicion(pool, estudio.id);
+            res.json({
+                success: true,
+                estudio,
+                reconocimiento,
+                medicion,
+                areas: medicionesService.listarAreas()
+            });
         } catch (error) {
             console.error('[Mediciones Iluminación] obtener estudio:', error.message);
             res.status(500).json({ success: false, message: 'Error al obtener el estudio' });
@@ -184,6 +193,70 @@ function registrarRutasMedicionesIluminacion(app, deps) {
                 res.status(error.status || 500).json({
                     success: false,
                     message: error.status ? error.message : 'Error al descargar PDF'
+                });
+            }
+        }
+    );
+
+    // ── SP-F-26 · Resultados de la medición ──────────────────────────────
+
+    app.get(
+        '/api/mediciones-ambientales/iluminacion/estudios/:id/medicion',
+        requireAuth,
+        async (req, res) => {
+            try {
+                const pool = getPool();
+                const payload = await spF26.cargar(pool, req.params.id);
+                res.json({ success: true, ...payload });
+            } catch (error) {
+                console.error('[Mediciones Iluminación] get medición:', error.message);
+                res.status(error.status || 500).json({
+                    success: false,
+                    message: error.status ? error.message : 'Error al obtener la medición'
+                });
+            }
+        }
+    );
+
+    app.put(
+        '/api/mediciones-ambientales/iluminacion/estudios/:id/medicion',
+        requireAuth,
+        async (req, res) => {
+            try {
+                const pool = getPool();
+                const result = await spF26.guardarYSincronizar(
+                    pool,
+                    req.params.id,
+                    req.body || {},
+                    usuarioDe(req)
+                );
+                res.json({ success: true, ...result });
+            } catch (error) {
+                console.error('[Mediciones Iluminación] guardar medición:', error.message);
+                res.status(error.status || 500).json({
+                    success: false,
+                    message: error.status ? error.message : 'Error al guardar la medición'
+                });
+            }
+        }
+    );
+
+    app.get(
+        '/api/mediciones-ambientales/iluminacion/estudios/:id/medicion/pdf',
+        requireAuth,
+        async (req, res) => {
+            try {
+                const pool = getPool();
+                const { buffer, nombre, desdeCache } = await spF26.descargarPdf(pool, req.params.id);
+                res.setHeader('Content-Type', 'application/pdf');
+                res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
+                res.setHeader('X-PDF-Cache', desdeCache ? 'HIT' : 'MISS');
+                res.send(buffer);
+            } catch (error) {
+                console.error('[Mediciones Iluminación] PDF medición:', error.message);
+                res.status(error.status || 500).json({
+                    success: false,
+                    message: error.status ? error.message : 'Error al descargar PDF de medición'
                 });
             }
         }

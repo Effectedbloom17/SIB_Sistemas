@@ -1,6 +1,6 @@
 <!-- Sidenav -->
 <app-sidebar *ngIf="!esDoctor"></app-sidebar>
-<div class="main-content" [class.sidebar-hidden]="!sidebarVisible || esDoctor" [class.doctor-theme]="esDoctor" [class.theme-pc]="esProteccionCivil" [class.theme-sgc]="esSistemaGestionCalidad" [class.theme-control-proyectos]="esControlProyectos" [class.theme-sensores]="esSensores" [class.theme-rrhh]="esRecursosHumanos" [class.theme-diseno-innovacion]="esDisenoInnovacion" [class.theme-mantenimiento]="esMantenimiento">
+<div class="main-content" [class.sidebar-hidden]="!sidebarVisible || esDoctor" [class.doctor-theme]="esDoctor" [class.theme-pc]="esProteccionCivil" [class.theme-sgc]="esSistemaGestionCalidad" [class.theme-control-proyectos]="esControlProyectos" [class.theme-sensores]="esSensores" [class.theme-rrhh]="esRecursosHumanos" [class.theme-diseno-innovacion]="esDisenoInnovacion" [class.theme-mantenimiento]="esMantenimiento" [class.theme-iluminacion]="esEstudiosIluminacion">
   <!-- Top navbar -->
   <app-navbar></app-navbar>
   <div class="biz-offline-banner" *ngIf="sinConexion" role="status" aria-live="polite">

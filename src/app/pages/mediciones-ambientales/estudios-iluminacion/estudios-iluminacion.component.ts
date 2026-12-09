@@ -32,6 +32,22 @@ interface FilaPuesto {
   descripcion: string;
 }
 
+interface FilaMedicion {
+  orden: number;
+  clave: string;
+  areaTrabajo: string;
+  tareaVisual: string;
+  nmi: number | null;
+  medicionLux: number | null;
+  resultadoIlum: string;
+  e1: number | null;
+  e2: number | null;
+  kf: number | null;
+  resultadoRefl: string;
+  /** true = agregada a mano en Medición (no viene del reconocimiento). */
+  manual?: boolean;
+}
+
 @Component({
   selector: 'app-estudios-iluminacion',
   templateUrl: './estudios-iluminacion.component.html',
@@ -55,7 +71,7 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
   nodoActivo = 'reconocimiento';
   readonly nodos = [
     { id: 'reconocimiento', nombre: 'Reconocimiento', icono: 'fa-search', codigo: 'SP-F-25' },
-    { id: 'medicion', nombre: 'Medición', icono: 'fa-ruler-combined', codigo: 'Próx.' },
+    { id: 'medicion', nombre: 'Medición', icono: 'fa-ruler-combined', codigo: 'SP-F-26' },
     { id: 'informe', nombre: 'Informe', icono: 'fa-file-alt', codigo: 'SP-F-27' }
   ];
 
@@ -68,8 +84,35 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
   planosEsImagen = false;
   areaMenuAbierto: number | null = null;
   wordUrl: string | null = null;
+  sheetUrl: string | null = null;
   completado = false;
+  medicionCompletada = false;
   borradorLocalActivo = false;
+
+  // SP-F-26 · Resultados de la medición
+  medEmpresa = '';
+  medDepartamento = '';
+  medFecha = '';
+  medObservador = '';
+  medObservadorInput = '';
+  observadoresLista: string[] = [];
+  obsInputFocused = false;
+  medHoraInicio = '';
+  medHoraFin = '';
+  readonly luxometroFijo = {
+    marca: 'LUTRON',
+    modelo: 'LX-1108',
+    serie: 'S.007722'
+  };
+  medLuxMarca = this.luxometroFijo.marca;
+  medLuxModelo = this.luxometroFijo.modelo;
+  medLuxSerie = this.luxometroFijo.serie;
+  medMaxParedes: number | null = 60;
+  medMaxPlano: number | null = 50;
+  medicionFilas: FilaMedicion[] = [];
+  ayudaTabla1Abierta = false;
+  /** Índice de fila con alerta Tabla 1 abierta (null = ninguna). */
+  ayudaFilaExpandida: number | null = null;
 
   private logoErrorIds = new Set<number>();
   logoBiznagaOk = true;
@@ -78,10 +121,17 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
   editorWordAbierto = false;
   editorWordUrlSafe: SafeResourceUrl | null = null;
   editorWordCargando = false;
+  editorSheetAbierto = false;
+  editorSheetUrlSafe: SafeResourceUrl | null = null;
+  editorSheetCargando = false;
   modalNuevaMedicion = false;
   private borradorTimer: ReturnType<typeof setTimeout> | null = null;
   private progresoTimer: ReturnType<typeof setInterval> | null = null;
   private readonly borradorKeyPrefix = 'spf25-rec-borrador:';
+  private readonly borradorMedicionKeyPrefix = 'spf26-med-borrador:';
+  /** Copia del último estado del servidor (para descartar borrador). */
+  private medicionSnapshotServidor: any = null;
+  private reconocimientoSnapshotServidor: any = null;
 
   @ViewChild('planosInput') planosInput?: ElementRef<HTMLInputElement>;
 
@@ -100,11 +150,14 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.persistirBorradorLocal(true);
+    this.persistirBorradorMedicion(true);
     this.limpiarTimerBorrador();
     this.detenerProgresoGuardado();
     this.limpiarPreviewLocal();
     this.cerrarVisorPlanos();
     this.cerrarEditorWord();
+    this.cerrarEditorSheet();
+    this.cerrarAyudaTabla1();
   }
 
   @HostListener('document:click')
@@ -115,17 +168,30 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
   @HostListener('window:beforeunload')
   onBeforeUnload(): void {
     this.persistirBorradorLocal(true);
+    this.persistirBorradorMedicion(true);
   }
 
   @HostListener('input')
   onFormInput(): void {
-    if (this.vista === 'nodos' && this.nodoActivo === 'reconocimiento') {
+    if (this.vista !== 'nodos') return;
+    if (this.nodoActivo === 'reconocimiento') {
       this.programarBorradorLocal();
+    } else if (this.nodoActivo === 'medicion') {
+      this.recalcularFilasMedicion();
+      this.programarBorradorMedicion();
     }
   }
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
+    if (this.ayudaTabla1Abierta) {
+      this.cerrarAyudaTabla1();
+      return;
+    }
+    if (this.editorSheetAbierto) {
+      this.cerrarEditorSheet();
+      return;
+    }
     if (this.editorWordAbierto) {
       this.cerrarEditorWord();
       return;
@@ -137,6 +203,10 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
     if (this.modalNuevaMedicion) {
       this.cerrarModalNuevaMedicion();
     }
+  }
+
+  get codigoNodoActivo(): string {
+    return this.nodos.find((n) => n.id === this.nodoActivo)?.codigo || 'SP-F-25';
   }
 
   get empresasConEstudios(): any[] {
@@ -397,6 +467,7 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
 
   resetFormulario(): void {
     this.persistirBorradorLocal(true);
+    this.persistirBorradorMedicion(true);
     this.potenciaFilas = [];
     this.tipoIluminacion = [];
     this.puestosLocalizada = [];
@@ -407,8 +478,110 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
     this.planosEsImagen = false;
     this.areaMenuAbierto = null;
     this.wordUrl = null;
+    this.sheetUrl = null;
     this.completado = false;
+    this.medicionCompletada = false;
     this.borradorLocalActivo = false;
+    this.resetFormularioMedicion();
+  }
+
+  private resetFormularioMedicion(): void {
+    this.medEmpresa = this.nombreEmpresaMedicion;
+    this.medDepartamento = '';
+    this.medFecha = '';
+    this.medObservador = '';
+    this.medObservadorInput = '';
+    this.observadoresLista = [];
+    this.obsInputFocused = false;
+    this.medHoraInicio = '';
+    this.medHoraFin = '';
+    this.medLuxMarca = this.luxometroFijo.marca;
+    this.medLuxModelo = this.luxometroFijo.modelo;
+    this.medLuxSerie = this.luxometroFijo.serie;
+    this.medMaxParedes = 60;
+    this.medMaxPlano = 50;
+    this.medicionFilas = [];
+    this.ayudaTabla1Abierta = false;
+    this.ayudaFilaExpandida = null;
+  }
+
+  /** Empresa del estudio actual: siempre automática, nunca editable. */
+  get nombreEmpresaMedicion(): string {
+    return String(
+      this.empresaSeleccionada?.nombre_empresa
+      || this.estudioSeleccionado?.nombreEmpresa
+      || this.estudioSeleccionado?.nombre_empresa
+      || ''
+    ).trim();
+  }
+
+  private sincronizarEmpresaMedicion(): void {
+    this.medEmpresa = this.nombreEmpresaMedicion;
+  }
+
+  private parseObservadores(raw: string | null | undefined): string[] {
+    return String(raw || '')
+      .split(';')
+      .map((n) => n.trim())
+      .filter((n) => !!n);
+  }
+
+  private sincronizarObservadoresDesdeTexto(raw?: string | null): void {
+    this.observadoresLista = this.parseObservadores(
+      raw != null ? raw : this.medObservador
+    );
+    this.medObservador = this.observadoresLista.join('; ');
+    this.medObservadorInput = '';
+  }
+
+  private commitObservadores(): void {
+    this.medObservador = this.observadoresLista.join('; ');
+    this.programarBorradorMedicion();
+  }
+
+  focusObservadorInput(): void {
+    const el = document.querySelector('.spf26-obs__input') as HTMLInputElement | null;
+    el?.focus();
+  }
+
+  onObservadorKeydown(ev: KeyboardEvent): void {
+    const key = ev.key;
+    if (key === ';' || key === 'Enter') {
+      ev.preventDefault();
+      this.agregarObservadorDesdeInput();
+      return;
+    }
+    if (key === 'Backspace' && !this.medObservadorInput && this.observadoresLista.length) {
+      this.observadoresLista.pop();
+      this.commitObservadores();
+    }
+  }
+
+  onObservadorBlur(): void {
+    this.obsInputFocused = false;
+    this.agregarObservadorDesdeInput();
+  }
+
+  private agregarObservadorDesdeInput(): void {
+    const partes = this.parseObservadores(this.medObservadorInput);
+    if (!partes.length) {
+      this.medObservadorInput = '';
+      return;
+    }
+    const existentes = new Set(this.observadoresLista.map((n) => n.toLowerCase()));
+    for (const nombre of partes) {
+      if (existentes.has(nombre.toLowerCase())) continue;
+      this.observadoresLista.push(nombre);
+      existentes.add(nombre.toLowerCase());
+    }
+    this.medObservadorInput = '';
+    this.commitObservadores();
+  }
+
+  quitarObservador(index: number): void {
+    if (index < 0 || index >= this.observadoresLista.length) return;
+    this.observadoresLista.splice(index, 1);
+    this.commitObservadores();
   }
 
   cargarReconocimiento(): void {
@@ -420,32 +593,33 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
         this.areas = res?.areas || [];
         const rec = res?.reconocimiento || {};
         this.aplicarDatosReconocimiento(rec);
-        const restoLocal = this.restaurarBorradorLocalSiAplica();
+        this.reconocimientoSnapshotServidor = {
+          potenciaFilas: this.potenciaFilas.map((f) => ({ ...f })),
+          tipoIluminacion: this.tipoIluminacion.map((f) => ({ ...f })),
+          puestosLocalizada: this.puestosLocalizada.map((f) => ({ ...f })),
+          observaciones: this.observaciones,
+          planos: this.planos ? { ...this.planos } : null,
+          wordSistemaUrl: this.wordUrl,
+          completado: this.completado
+        };
+        const draftRec = this.leerBorradorLocal();
+        const hayDraft = !!(draftRec && (
+          (draftRec.potenciaFilas || []).some((f: any) => f?.clave)
+          || !!String(draftRec.observaciones || '').trim()
+          || (draftRec.tipoIluminacion || []).some((f: any) => f?.tipoIluminacion)
+          || (draftRec.puestosLocalizada || []).some((f: any) => f?.descripcion)
+        ));
+        this.borradorLocalActivo = hayDraft;
         if (this.potenciaFilas.length === 0) {
           this.agregarFilaPotencia();
         }
         this.cargando = false;
-        if (restoLocal) {
-          Swal.fire({
-            icon: 'info',
-            title: 'Borrador local recuperado',
-            text: 'Se restauraron cambios guardados en este equipo (sin internet o sin publicar).',
-            timer: 2600,
-            showConfirmButton: false
-          });
-        }
       },
       error: () => {
         this.cargando = false;
         const restoLocal = this.restaurarBorradorLocalSiAplica(true);
         if (restoLocal) {
-          Swal.fire({
-            icon: 'warning',
-            title: 'Sin conexión al servidor',
-            text: 'Se cargó el último borrador local de este estudio.',
-            timer: 2800,
-            showConfirmButton: false
-          });
+          this.borradorLocalActivo = true;
           return;
         }
         Swal.fire('Error', 'No se pudo cargar el reconocimiento', 'error');
@@ -760,24 +934,42 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
   }
 
   seleccionarNodo(id: string): void {
-    if (id !== 'reconocimiento') {
+    if (id === 'informe') {
       Swal.fire({
         icon: 'info',
         title: 'Próximamente',
-        text: 'Este nodo se habilitará en una siguiente entrega.',
+        text: 'El nodo de Informe (SP-F-27) se habilitará en una siguiente entrega.',
         timer: 2200,
         showConfirmButton: false
       });
       return;
     }
+    if (id !== 'reconocimiento' && id !== 'medicion') return;
     this.nodoActivo = id;
+    if (id === 'medicion') {
+      this.cargarMedicion();
+    } else if (id === 'reconocimiento' && this.estudioSeleccionado?.id) {
+      this.cargarReconocimiento();
+    }
   }
 
   isNodoCompleto(id: string): boolean {
+    const estado = this.estudioSeleccionado?.nodosEstado || {};
     if (id === 'reconocimiento') {
-      return this.completado || this.estudioSeleccionado?.nodosEstado?.reconocimiento === 'completo';
+      return this.completado || estado.reconocimiento === 'completo';
+    }
+    if (id === 'medicion') {
+      return this.medicionCompletada || estado.medicion === 'completo';
+    }
+    if (id === 'informe') {
+      return estado.informe === 'completo';
     }
     return false;
+  }
+
+  isNodoBloqueado(id: string): boolean {
+    // Reconocimiento y Medición se navegan libremente; Informe aún no.
+    return id === 'informe';
   }
 
   onSeleccionarPlanos(ev: Event): void {
@@ -868,6 +1060,9 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
         this.planos = rec.planos || this.planos;
         this.limpiarBorradorLocal();
         this.cerrarProgresoGuardado(true, marcarCompleto ? 'Nodo completado' : 'Guardado');
+        if (marcarCompleto) {
+          setTimeout(() => this.seleccionarNodo('medicion'), 900);
+        }
       },
       error: (err) => {
         this.guardando = false;
@@ -898,6 +1093,647 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
       error: () => {
         this.guardando = false;
         Swal.fire('Error', 'No se pudo descargar el PDF. Guarda el reconocimiento primero.', 'error');
+      }
+    });
+  }
+
+  // ── SP-F-26 · Medición ────────────────────────────────────────────────
+
+  private extraerDriveSheetId(url: string | null | undefined): string | null {
+    const raw = String(url || '').trim();
+    if (!raw) return null;
+    const m = raw.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+    return m?.[1] || null;
+  }
+
+  abrirEditorSheet(): void {
+    const id = this.extraerDriveSheetId(this.sheetUrl);
+    if (!id) {
+      Swal.fire({
+        icon: 'info',
+        title: 'Hoja no disponible',
+        text: 'Guarda la medición primero para generar el Excel en Drive.',
+        timer: 2400,
+        showConfirmButton: false
+      });
+      return;
+    }
+    const embed = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/edit?usp=sharing`;
+    this.editorSheetUrlSafe = this.sanitizer.bypassSecurityTrustResourceUrl(embed);
+    this.editorSheetCargando = true;
+    this.editorSheetAbierto = true;
+    document.body.classList.add('visor-fullscreen-open');
+  }
+
+  onEditorSheetCargado(): void {
+    this.editorSheetCargando = false;
+  }
+
+  cerrarEditorSheet(): void {
+    this.editorSheetAbierto = false;
+    this.editorSheetCargando = false;
+    this.editorSheetUrlSafe = null;
+    document.body.classList.remove('visor-fullscreen-open');
+  }
+
+  private calcularKfLocal(e1: number | null, e2: number | null): number | null {
+    if (e1 == null || e2 == null || Number(e1) === 0) return null;
+    return Math.round((Number(e2) / Number(e1)) * 1000) / 10;
+  }
+
+  /** Recalcula resultados sin recrear filas (evita perder el foco al teclear). */
+  recalcularFilasMedicion(): void {
+    const maxPlano = this.medMaxPlano != null ? Number(this.medMaxPlano) : 50;
+    for (const f of this.medicionFilas || []) {
+      const medicionLux = f.medicionLux != null && f.medicionLux !== ('' as any)
+        ? Number(f.medicionLux)
+        : null;
+      const e1 = f.e1 != null && f.e1 !== ('' as any) ? Number(f.e1) : null;
+      const e2 = f.e2 != null && f.e2 !== ('' as any) ? Number(f.e2) : null;
+      const nmi = f.nmi != null ? Number(f.nmi) : null;
+      const kf = this.calcularKfLocal(
+        Number.isFinite(e1 as number) ? e1 : null,
+        Number.isFinite(e2 as number) ? e2 : null
+      );
+      f.medicionLux = Number.isFinite(medicionLux as number) ? medicionLux : null;
+      f.e1 = Number.isFinite(e1 as number) ? e1 : null;
+      f.e2 = Number.isFinite(e2 as number) ? e2 : null;
+      f.kf = kf;
+      f.resultadoIlum =
+        nmi != null && medicionLux != null && Number.isFinite(medicionLux)
+          ? (medicionLux >= nmi ? 'Cumple' : 'No cumple')
+          : '';
+      f.resultadoRefl =
+        kf != null && Number.isFinite(maxPlano)
+          ? (kf <= maxPlano ? 'Cumple' : 'No cumple')
+          : '';
+    }
+  }
+
+  trackByFilaMedicion(index: number, fila: FilaMedicion): string {
+    return `${fila?.manual ? 'm' : 'r'}-${fila?.clave || ''}-${fila?.orden || index}`;
+  }
+
+  /** Limita Paredes / Plano de trabajo al rango 0–100 %. */
+  onMaxReflexionChange(campo: 'paredes' | 'plano'): void {
+    if (campo === 'paredes') {
+      this.medMaxParedes = this.clampPorcentaje(this.medMaxParedes);
+    } else {
+      this.medMaxPlano = this.clampPorcentaje(this.medMaxPlano);
+    }
+    this.recalcularFilasMedicion();
+    this.programarBorradorMedicion();
+  }
+
+  private clampPorcentaje(valor: number | null): number | null {
+    if (valor == null || valor === ('' as any)) return null;
+    const n = Number(valor);
+    if (!Number.isFinite(n)) return null;
+    return Math.min(100, Math.max(0, Math.round(n)));
+  }
+
+  private mapFilaMedicion(f: any, i: number): FilaMedicion {
+    const area = f?.clave ? this.areas.find((a) => a.clave === f.clave) : null;
+    return {
+      orden: f?.orden || i + 1,
+      clave: f?.clave || '',
+      areaTrabajo: f?.areaTrabajo || area?.areaTrabajo || '',
+      tareaVisual: f?.tareaVisual || area?.tareaVisual || '',
+      nmi: f?.nmi ?? area?.luxMinimos ?? null,
+      medicionLux: f?.medicionLux ?? null,
+      resultadoIlum: f?.resultadoIlum || '',
+      e1: f?.e1 ?? null,
+      e2: f?.e2 ?? null,
+      kf: f?.kf ?? null,
+      resultadoRefl: f?.resultadoRefl || '',
+      manual: !!f?.manual
+    };
+  }
+
+  /** Áreas NOM-025 del reconocimiento (apartado B) → filas de medición. */
+  private construirFilasMedicionDesdePotencia(): FilaMedicion[] {
+    return (this.potenciaFilas || [])
+      .filter((f) => !!f.clave)
+      .map((f, i) => {
+        const area = this.areas.find((a) => a.clave === f.clave);
+        return this.mapFilaMedicion({
+          orden: i + 1,
+          clave: f.clave,
+          areaTrabajo: f.areaTrabajo || area?.areaTrabajo || '',
+          tareaVisual: area?.tareaVisual || '',
+          nmi: area?.luxMinimos ?? null,
+          manual: false
+        }, i);
+      });
+  }
+
+  private aplicarLuxometroFijo(): void {
+    this.medLuxMarca = this.luxometroFijo.marca;
+    this.medLuxModelo = this.luxometroFijo.modelo;
+    this.medLuxSerie = this.luxometroFijo.serie;
+  }
+
+  private aplicarDatosMedicion(med: any): void {
+    this.sincronizarEmpresaMedicion();
+    this.medDepartamento = med?.departamento || '';
+    this.medFecha = med?.fecha || '';
+    this.sincronizarObservadoresDesdeTexto(med?.observador || '');
+    this.medHoraInicio = med?.horaInicio || '';
+    this.medHoraFin = med?.horaFin || '';
+    this.aplicarLuxometroFijo();
+    this.medMaxParedes = med?.maxParedes ?? 60;
+    this.medMaxPlano = med?.maxPlanoTrabajo ?? 50;
+    let filas = (med?.filas || [])
+      .filter((f: any) => f?.clave || f?.areaTrabajo || f?.manual)
+      .map((f: any, i: number) => this.mapFilaMedicion(f, i));
+    // Fallback: áreas del reconocimiento ya cargadas en memoria / apartado B.
+    if (!filas.length) {
+      filas = this.construirFilasMedicionDesdePotencia();
+    }
+    this.medicionFilas = filas;
+    this.sheetUrl = med?.sheetSistemaUrl || this.sheetUrl;
+    this.medicionCompletada = !!med?.completado;
+    this.recalcularFilasMedicion();
+  }
+
+  areaTrabajoDeFila(fila: FilaMedicion): string {
+    if (fila.areaTrabajo) return fila.areaTrabajo;
+    return this.areas.find((a) => a.clave === fila.clave)?.areaTrabajo || '';
+  }
+
+  toggleAyudaFila(index: number): void {
+    this.ayudaFilaExpandida = this.ayudaFilaExpandida === index ? null : index;
+  }
+
+  ayudaFilaVisible(index: number): boolean {
+    return this.ayudaFilaExpandida === index;
+  }
+
+  abrirAyudaTabla1(): void {
+    this.ayudaTabla1Abierta = true;
+    document.body.classList.add('visor-fullscreen-open');
+  }
+
+  cerrarAyudaTabla1(): void {
+    this.ayudaTabla1Abierta = false;
+    document.body.classList.remove('visor-fullscreen-open');
+  }
+
+  puedeAgregarFilaMedicion(): boolean {
+    return this.medicionFilas.length < 40;
+  }
+
+  agregarFilaMedicionManual(): void {
+    if (!this.puedeAgregarFilaMedicion()) return;
+    this.medicionFilas.push(this.mapFilaMedicion({
+      orden: this.medicionFilas.length + 1,
+      clave: '',
+      areaTrabajo: '',
+      tareaVisual: '',
+      nmi: null,
+      manual: true
+    }, this.medicionFilas.length));
+    this.programarBorradorMedicion();
+  }
+
+  eliminarFilaMedicionManual(index: number): void {
+    const fila = this.medicionFilas[index];
+    if (!fila?.manual) return;
+    this.medicionFilas.splice(index, 1);
+    this.medicionFilas.forEach((f, i) => { f.orden = i + 1; });
+    this.recalcularFilasMedicion();
+    this.programarBorradorMedicion();
+  }
+
+  onMedicionAreaManual(fila: FilaMedicion): void {
+    const area = this.areas.find((a) => a.clave === fila.clave);
+    if (area) {
+      fila.areaTrabajo = area.areaTrabajo;
+      fila.tareaVisual = area.tareaVisual || '';
+      fila.nmi = area.luxMinimos ?? null;
+    }
+    fila.manual = true;
+    this.recalcularFilasMedicion();
+    this.programarBorradorMedicion();
+  }
+
+  areasDisponiblesMedicion(fila: FilaMedicion): AreaNom025[] {
+    const usadas = new Set(
+      this.medicionFilas.filter((f) => f !== fila && f.clave).map((f) => f.clave)
+    );
+    return this.areas.filter((a) => !usadas.has(a.clave) || a.clave === fila.clave);
+  }
+
+  private capturarSnapshotMedicionServidor(): void {
+    this.medicionSnapshotServidor = {
+      empresa: this.nombreEmpresaMedicion,
+      departamento: this.medDepartamento,
+      fecha: this.medFecha,
+      observador: this.observadoresLista.join('; '),
+      horaInicio: this.medHoraInicio,
+      horaFin: this.medHoraFin,
+      luxometroMarca: this.luxometroFijo.marca,
+      luxometroModelo: this.luxometroFijo.modelo,
+      luxometroSerie: this.luxometroFijo.serie,
+      maxParedes: this.medMaxParedes,
+      maxPlanoTrabajo: this.medMaxPlano,
+      filas: this.medicionFilas.map((f) => ({ ...f })),
+      sheetSistemaUrl: this.sheetUrl,
+      completado: this.medicionCompletada
+    };
+  }
+
+  private leerBorradorMedicionRaw(): any | null {
+    const key = this.claveBorradorMedicion();
+    if (!key) return null;
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  private draftMedicionTieneCambios(draft: any): boolean {
+    if (!draft) return false;
+    const headers =
+      !!String(draft.departamento || '').trim()
+      || !!String(draft.observador || '').trim()
+      || !!String(draft.horaInicio || '').trim()
+      || !!String(draft.horaFin || '').trim();
+    const medidas = (draft.filas || []).some((f: any) =>
+      f?.manual
+      || f?.medicionLux != null || f?.e1 != null || f?.e2 != null
+      || !!String(f?.tareaVisual || '').trim()
+    );
+    return headers || medidas;
+  }
+
+  /**
+   * Aplica borrador sobre la base del servidor/reconocimiento.
+   * Nunca reemplaza áreas NOM-025 por un arreglo vacío del draft.
+   */
+  private aplicarBorradorMedicionSobreBase(draft: any): void {
+    if (!draft) return;
+    const baseFilas = (this.medicionSnapshotServidor?.filas?.length
+      ? this.medicionSnapshotServidor.filas
+      : this.medicionFilas.length
+        ? this.medicionFilas
+        : this.construirFilasMedicionDesdePotencia()
+    ).map((f: FilaMedicion) => ({ ...f }));
+
+    this.sincronizarEmpresaMedicion();
+    if (draft.departamento != null) this.medDepartamento = draft.departamento;
+    if (draft.fecha != null) this.medFecha = draft.fecha;
+    if (draft.observador != null) this.sincronizarObservadoresDesdeTexto(draft.observador);
+    if (draft.horaInicio != null) this.medHoraInicio = draft.horaInicio;
+    if (draft.horaFin != null) this.medHoraFin = draft.horaFin;
+    this.aplicarLuxometroFijo();
+    if (draft.maxParedes != null) this.medMaxParedes = draft.maxParedes;
+    if (draft.maxPlanoTrabajo != null) this.medMaxPlano = draft.maxPlanoTrabajo;
+    if (draft.sheetUrl) this.sheetUrl = draft.sheetUrl;
+
+    const draftFilas = draft.filas || [];
+    const draftMap = new Map<string, any>(
+      draftFilas
+        .filter((f: any) => f?.clave)
+        .map((f: any) => [String(f.clave), f] as [string, any])
+    );
+    const fusion = baseFilas.map((b, i) => {
+      const d = draftMap.get(String(b.clave));
+      if (!d) return this.mapFilaMedicion(b, i);
+      return this.mapFilaMedicion({
+        ...b,
+        tareaVisual: d.tareaVisual != null && String(d.tareaVisual).trim() !== ''
+          ? d.tareaVisual
+          : b.tareaVisual,
+        nmi: d.nmi ?? b.nmi,
+        medicionLux: d.medicionLux ?? b.medicionLux,
+        e1: d.e1 ?? b.e1,
+        e2: d.e2 ?? b.e2,
+        manual: !!b.manual
+      }, i);
+    });
+    const baseClaves = new Set(baseFilas.map((b) => String(b.clave || '')));
+    const extrasManuales = draftFilas
+      .filter((f: any) => f?.manual || (f?.clave && !baseClaves.has(String(f.clave))))
+      .map((f: any, i: number) => this.mapFilaMedicion({ ...f, manual: true }, fusion.length + i));
+    this.medicionFilas = [...fusion, ...extrasManuales];
+    this.recalcularFilasMedicion();
+    this.borradorLocalActivo = true;
+  }
+
+  private restaurarMedicionDesdeServidor(): void {
+    if (this.medicionSnapshotServidor) {
+      this.aplicarDatosMedicion(this.medicionSnapshotServidor);
+    }
+    this.limpiarBorradorMedicion();
+  }
+
+  mostrarInfoBorradorLocal(): void {
+    const enMedicion = this.nodoActivo === 'medicion';
+    Swal.fire({
+      toast: true,
+      position: 'top-end',
+      icon: 'info',
+      title: 'Borrador local',
+      html: enMedicion
+        ? 'Hay cambios en este equipo sin publicar.<br>Puedes recuperarlos o volver a la versión del servidor.'
+        : 'Hay cambios en este equipo sin publicar.<br>Puedes recuperarlos o volver a la versión del servidor.',
+      showConfirmButton: true,
+      showDenyButton: true,
+      confirmButtonText: 'Recuperar',
+      denyButtonText: 'Versión servidor',
+      confirmButtonColor: '#A67D6D',
+      denyButtonColor: '#8A7168',
+      timer: undefined,
+      timerProgressBar: false
+    }).then((r) => {
+      if (r.isConfirmed) {
+        if (enMedicion) {
+          const draft = this.leerBorradorMedicionRaw();
+          if (draft) this.aplicarBorradorMedicionSobreBase(draft);
+        } else {
+          this.restaurarBorradorLocalSiAplica(true);
+        }
+        Swal.fire({
+          toast: true,
+          position: 'top-end',
+          icon: 'success',
+          title: 'Borrador recuperado',
+          showConfirmButton: false,
+          timer: 1800
+        });
+      } else if (r.isDenied) {
+        if (enMedicion) {
+          this.restaurarMedicionDesdeServidor();
+        } else if (this.reconocimientoSnapshotServidor) {
+          this.aplicarDatosReconocimiento(this.reconocimientoSnapshotServidor);
+          this.limpiarBorradorLocal();
+        } else {
+          this.limpiarBorradorLocal();
+          this.cargarReconocimiento();
+        }
+        Swal.fire({
+          toast: true,
+          position: 'top-end',
+          icon: 'success',
+          title: 'Versión del servidor restaurada',
+          showConfirmButton: false,
+          timer: 1800
+        });
+      }
+    });
+  }
+
+  private claveBorradorMedicion(estudioId?: number | string | null): string | null {
+    const id = estudioId ?? this.estudioSeleccionado?.id;
+    if (id == null || id === '') return null;
+    return `${this.borradorMedicionKeyPrefix}${id}`;
+  }
+
+  programarBorradorMedicion(): void {
+    this.limpiarTimerBorrador();
+    this.borradorTimer = setTimeout(() => this.persistirBorradorMedicion(), 450);
+  }
+
+  persistirBorradorMedicion(forzar = false): void {
+    const key = this.claveBorradorMedicion();
+    if (!key || this.vista !== 'nodos') return;
+    try {
+      const payload = {
+        updatedAt: Date.now(),
+        empresa: this.nombreEmpresaMedicion,
+        departamento: this.medDepartamento,
+        fecha: this.medFecha,
+        observador: this.observadoresLista.join('; '),
+        horaInicio: this.medHoraInicio,
+        horaFin: this.medHoraFin,
+        luxometroMarca: this.luxometroFijo.marca,
+        luxometroModelo: this.luxometroFijo.modelo,
+        luxometroSerie: this.luxometroFijo.serie,
+        maxParedes: this.medMaxParedes,
+        maxPlanoTrabajo: this.medMaxPlano,
+        filas: this.medicionFilas,
+        sheetUrl: this.sheetUrl,
+        completado: this.medicionCompletada
+      };
+      if (!forzar
+        && !this.medicionFilas.some((f) => f.medicionLux != null || f.e1 != null || f.e2 != null)
+        && !this.observadoresLista.length
+        && !this.medObservadorInput?.trim()
+        && !this.medDepartamento?.trim()) {
+        return;
+      }
+      localStorage.setItem(key, JSON.stringify(payload));
+      this.borradorLocalActivo = true;
+    } catch { /* cuota */ }
+  }
+
+  private limpiarBorradorMedicion(): void {
+    const key = this.claveBorradorMedicion();
+    if (!key) return;
+    try { localStorage.removeItem(key); } catch { /* ignore */ }
+    this.borradorLocalActivo = false;
+  }
+
+  private marcarBorradorMedicionSiExiste(): boolean {
+    const draft = this.leerBorradorMedicionRaw();
+    if (!draft || !this.draftMedicionTieneCambios(draft)) {
+      if (draft && !this.draftMedicionTieneCambios(draft)) {
+        this.limpiarBorradorMedicion();
+      }
+      this.borradorLocalActivo = false;
+      return false;
+    }
+    this.borradorLocalActivo = true;
+    return true;
+  }
+
+  cargarMedicion(): void {
+    if (!this.estudioSeleccionado?.id) return;
+    this.cargando = true;
+    this.backend.obtenerMedicionIluminacion(this.estudioSeleccionado.id).subscribe({
+      next: (res) => {
+        this.estudioSeleccionado = res?.estudio || this.estudioSeleccionado;
+        this.areas = res?.areas || this.areas;
+        const rec = res?.reconocimiento;
+        if (rec?.potenciaFilas?.length) {
+          this.potenciaFilas = (rec.potenciaFilas || []).map((f: any) => ({
+            clave: f.clave || '',
+            areaTrabajo: f.areaTrabajo || '',
+            numLamparas: f.numLamparas ?? null,
+            potencia: f.potencia ?? null
+          }));
+        }
+        this.aplicarDatosMedicion(res?.medicion || {});
+        if (!this.medicionFilas.length) {
+          this.medicionFilas = this.construirFilasMedicionDesdePotencia();
+          this.recalcularFilasMedicion();
+        }
+        this.capturarSnapshotMedicionServidor();
+        this.marcarBorradorMedicionSiExiste();
+        this.cargando = false;
+      },
+      error: (err) => {
+        this.cargando = false;
+        Swal.fire(
+          'Error',
+          err?.error?.message || 'No se pudo cargar la medición SP-F-26',
+          'error'
+        );
+      }
+    });
+  }
+
+  payloadMedicion(marcarCompleto = false) {
+    this.recalcularFilasMedicion();
+    this.sincronizarEmpresaMedicion();
+    this.agregarObservadorDesdeInput();
+    const filas = this.medicionFilas
+      .filter((f) => !!(f.clave || f.areaTrabajo?.trim()))
+      .map((f, i) => ({ ...f, orden: i + 1 }));
+    return {
+      empresa: this.nombreEmpresaMedicion,
+      departamento: this.medDepartamento,
+      fecha: this.medFecha,
+      observador: this.observadoresLista.join('; '),
+      horaInicio: this.medHoraInicio,
+      horaFin: this.medHoraFin,
+      luxometroMarca: this.luxometroFijo.marca,
+      luxometroModelo: this.luxometroFijo.modelo,
+      luxometroSerie: this.luxometroFijo.serie,
+      maxParedes: this.medMaxParedes,
+      maxPlanoTrabajo: this.medMaxPlano,
+      filas,
+      completado: marcarCompleto || this.medicionCompletada
+    };
+  }
+
+  private mostrarProgresoGuardadoMedicion(marcarCompleto: boolean): void {
+    this.detenerProgresoGuardado();
+    let pct = 6;
+    const pintar = (valor: number, msg?: string) => {
+      const bar = document.getElementById('spf25-save-bar');
+      const pctEl = document.getElementById('spf25-save-pct');
+      const msgEl = document.getElementById('spf25-save-msg');
+      if (bar) bar.style.width = `${valor}%`;
+      if (pctEl) pctEl.textContent = `${Math.round(valor)}%`;
+      if (msg && msgEl) msgEl.textContent = msg;
+    };
+
+    Swal.fire({
+      title: '',
+      html: `
+        <div class="spf25-save-progress">
+          <div class="spf25-save-progress__icon"><i class="fas fa-table"></i></div>
+          <h3>Guardando medición</h3>
+          <p id="spf25-save-msg">${marcarCompleto
+            ? 'Persistiendo en BD y sincronizando Excel en Drive…'
+            : 'Guardando en base de datos y actualizando la hoja…'}</p>
+          <div class="spf25-save-progress__track">
+            <div id="spf25-save-bar" class="spf25-save-progress__bar" style="width:6%"></div>
+          </div>
+          <div class="spf25-save-progress__meta">
+            <span>Progreso</span>
+            <b id="spf25-save-pct">6%</b>
+          </div>
+        </div>
+      `,
+      showConfirmButton: false,
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      customClass: { popup: 'spf25-save-swal' },
+      didOpen: () => {
+        this.progresoTimer = setInterval(() => {
+          const paso = pct < 35 ? 4.2 : pct < 70 ? 2.4 : 1.1;
+          pct = Math.min(92, pct + paso);
+          const msg = pct < 30
+            ? 'Escribiendo en la base de datos…'
+            : pct < 60
+              ? 'Copiando / abriendo hoja sistema…'
+              : pct < 85
+                ? 'Rellenando celdas SP-F-26…'
+                : 'Generando PDF cache…';
+          pintar(pct, msg);
+        }, 380);
+      }
+    });
+  }
+
+  guardarMedicion(marcarCompleto = false): void {
+    if (!this.estudioSeleccionado?.id) return;
+    const filasConArea = this.medicionFilas.filter((f) => !!(f.clave || f.areaTrabajo?.trim()));
+    if (marcarCompleto && !filasConArea.length) {
+      Swal.fire(
+        'Atención',
+        'Registra al menos un área de trabajo en la tabla de evaluación.',
+        'warning'
+      );
+      return;
+    }
+    this.persistirBorradorMedicion(true);
+    this.guardando = true;
+    this.mostrarProgresoGuardadoMedicion(marcarCompleto);
+    this.backend.guardarMedicionIluminacion(
+      this.estudioSeleccionado.id,
+      this.payloadMedicion(marcarCompleto)
+    ).subscribe({
+      next: (res) => {
+        this.guardando = false;
+        this.estudioSeleccionado = res?.estudio || this.estudioSeleccionado;
+        const med = res?.medicion || {};
+        this.aplicarDatosMedicion(med);
+        this.sheetUrl = med.sheetSistemaUrl || res?.sheetUrl || this.sheetUrl;
+        this.limpiarBorradorMedicion();
+        this.detenerProgresoGuardado();
+        const bar = document.getElementById('spf25-save-bar');
+        const pctEl = document.getElementById('spf25-save-pct');
+        const msgEl = document.getElementById('spf25-save-msg');
+        if (bar) bar.style.width = '100%';
+        if (pctEl) pctEl.textContent = '100%';
+        if (msgEl) msgEl.textContent = marcarCompleto ? 'Nodo completado' : 'Guardado';
+        setTimeout(() => {
+          Swal.close();
+          Swal.fire({
+            icon: 'success',
+            title: marcarCompleto ? 'Nodo completado' : 'Guardado',
+            text: 'Se actualizó la BD y el Excel/PDF en Drive.',
+            timer: 1800,
+            showConfirmButton: false
+          });
+        }, 280);
+      },
+      error: (err) => {
+        this.guardando = false;
+        this.detenerProgresoGuardado();
+        Swal.fire({
+          icon: 'error',
+          title: 'Error al guardar',
+          text: err?.error?.message || 'No se pudo guardar. El borrador local se conservó.',
+          confirmButtonText: 'Entendido'
+        });
+      }
+    });
+  }
+
+  descargarPdfMedicion(): void {
+    if (!this.estudioSeleccionado?.id) return;
+    this.guardando = true;
+    this.backend.descargarPdfMedicionIluminacion(this.estudioSeleccionado.id).subscribe({
+      next: (blob) => {
+        this.guardando = false;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `SP-F-26_${this.estudioSeleccionado.codigoCarpeta || 'Medicion'}.pdf`;
+        a.click();
+        URL.revokeObjectURL(url);
+      },
+      error: () => {
+        this.guardando = false;
+        Swal.fire('Error', 'No se pudo descargar el PDF. Guarda la medición primero.', 'error');
       }
     });
   }

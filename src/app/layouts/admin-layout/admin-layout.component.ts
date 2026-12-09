@@ -28,6 +28,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
   esRecursosHumanos = false;
   esDisenoInnovacion = false;
   esMantenimiento = false;
+  esEstudiosIluminacion = false;
   /** En correo el footer global compite con la ventana de redacción; se oculta. */
   ocultarFooter = false;
   avisosCambio: AvisoPopupItem[] = [];
@@ -478,6 +479,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     this.esRecursosHumanos = path.startsWith('/recursos-humanos');
     this.esDisenoInnovacion = path.startsWith('/diseno-innovacion');
     this.esMantenimiento = path.startsWith('/mantenimiento');
+    this.esEstudiosIluminacion = path.startsWith('/mediciones-ambientales/estudios-iluminacion');
     this.ocultarFooter = path.startsWith('/correo') || path.startsWith('/diagramas');
   }
 

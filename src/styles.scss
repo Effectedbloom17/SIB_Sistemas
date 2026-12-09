@@ -308,10 +308,10 @@ $header-plexus-svg: url("data:image/svg+xml,%3Csvg width='420' height='280' view
    ======================================== */
 
 .footer-custom {
-  background: linear-gradient(135deg, #3e4b39 0%, #526949 100%);
+  background: linear-gradient(135deg, #38512F 0%, #4a6b3d 100%);
   padding: 0 2rem;
   margin-top: auto;
-  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 -4px 20px rgba(56, 81, 47, 0.18);
   display: flex;
   align-items: center;
   height: 56px;
@@ -3523,6 +3523,19 @@ body.visor-fullscreen-open {
     .text-white {
       color: #fff !important;
     }
+  }
+}
+
+.main-content.theme-iluminacion {
+  .footer-custom {
+    background: linear-gradient(135deg, #6E4A3E 0%, #A67D6D 50%, #B89484 100%) !important;
+
+    &::before { display: none !important; }
+  }
+
+  app-navbar .user-avatar {
+    background: linear-gradient(135deg, #6E4A3E 0%, #A67D6D 100%) !important;
+    border-color: rgba(255, 255, 255, 0.35) !important;
   }
 }
 

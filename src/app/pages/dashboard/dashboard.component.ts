@@ -48,6 +48,9 @@ interface MetricasResumen {
   constanciasDescargadas: number;
   constanciasGeneradas: number;
   sinParticipantes: number;
+  entregasDentroPlazo: number;
+  fueraDePlazo: number;
+  plazoDiasHabiles: number;
 }
 
 interface MetricaCard {
@@ -104,7 +107,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
     entregadas: '#38512F',
     generadas: '#768D6B',
     pendientes: '#fb6340',
-    descargadas: '#5e8a4e'
+    descargadas: '#5e8a4e',
+    dentroPlazo: '#2dce89',
+    fueraPlazo: '#f5365c'
   };
 
   cargando = true;
@@ -115,6 +120,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private primeraCargaIndicadores = true;
 
   kpiCards: MetricaCard[] = [];
+
   metricasResumen: MetricasResumen = {
     totalCursos: 0,
     totalProgramados: 0,
@@ -124,7 +130,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
     constanciasNoRealizadas: 0,
     constanciasDescargadas: 0,
     constanciasGeneradas: 0,
-    sinParticipantes: 0
+    sinParticipantes: 0,
+    entregasDentroPlazo: 0,
+    fueraDePlazo: 0,
+    plazoDiasHabiles: 11
   };
 
   dashboardFiltros: { anio: number; empresaId: number | null; cursoId: number | null } = {
@@ -303,7 +312,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
       constanciasNoRealizadas: Number(payload?.resumen?.constanciasNoRealizadas || 0),
       constanciasDescargadas: Number(payload?.resumen?.constanciasDescargadas || 0),
       constanciasGeneradas: Number(payload?.resumen?.constanciasGeneradas || 0),
-      sinParticipantes: Number(payload?.resumen?.sinParticipantes || 0)
+      sinParticipantes: Number(payload?.resumen?.sinParticipantes || 0),
+      entregasDentroPlazo: Number(payload?.resumen?.entregasDentroPlazo || 0),
+      fueraDePlazo: Number(payload?.resumen?.fueraDePlazo || 0),
+      plazoDiasHabiles: Number(payload?.resumen?.plazoDiasHabiles || 11)
     };
     this.metricasResumen = resumen;
     this.kpiCards = this.buildKpiOperativos(resumen);
@@ -321,11 +333,11 @@ export class DashboardComponent implements OnInit, OnDestroy {
     return [
       {
         key: 'totalCapacitaciones',
-        titulo: 'Total de capacitaciones',
+        titulo: 'Total capacitaciones',
         valor: 0, final: r.totalCursos,
         icono: 'fa-layer-group',
         gradiente: `linear-gradient(135deg, #32325d 0%, #525f7f 100%)`,
-        subtitulo: `Registradas en ${this.dashboardFiltros.anio}`,
+        subtitulo: `Año ${this.dashboardFiltros.anio}`,
         color: '#32325d'
       },
       {
@@ -357,21 +369,39 @@ export class DashboardComponent implements OnInit, OnDestroy {
       },
       {
         key: 'entregadas',
-        titulo: 'Constancias entregadas',
+        titulo: 'Entregadas',
         valor: 0, final: r.constanciasEntregadas,
         icono: 'fa-file-signature',
         gradiente: `linear-gradient(135deg, ${this.palette.entregadas} 0%, #5a7456 100%)`,
-        subtitulo: 'SP-F-03 o acreditación',
+        subtitulo: 'Con SP-F-03',
         color: this.palette.entregadas
       },
       {
         key: 'pendientes',
-        titulo: 'Constancias pendientes',
+        titulo: 'Pendientes',
         valor: 0, final: r.constanciasNoRealizadas,
         icono: 'fa-exclamation-circle',
         gradiente: `linear-gradient(135deg, ${this.palette.pendientes} 0%, #f5365c 100%)`,
-        subtitulo: 'Sin anexo SP-F-03',
+        subtitulo: 'Sin SP-F-03',
         color: this.palette.pendientes
+      },
+      {
+        key: 'dentroPlazo',
+        titulo: 'Dentro de plazo',
+        valor: 0, final: r.entregasDentroPlazo,
+        icono: 'fa-hourglass-half',
+        gradiente: `linear-gradient(135deg, ${this.palette.dentroPlazo} 0%, #26af74 100%)`,
+        subtitulo: `${r.plazoDiasHabiles} días hábiles`,
+        color: this.palette.dentroPlazo
+      },
+      {
+        key: 'fueraPlazo',
+        titulo: 'Fuera de plazo',
+        valor: 0, final: r.fueraDePlazo,
+        icono: 'fa-hourglass-end',
+        gradiente: `linear-gradient(135deg, ${this.palette.fueraPlazo} 0%, #fb6340 100%)`,
+        subtitulo: 'Expirados o tardíos',
+        color: this.palette.fueraPlazo
       }
     ];
   }

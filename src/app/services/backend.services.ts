@@ -1423,11 +1423,20 @@ export class BackendServices {
         });
     }
 
-    descargarArchivoHistorialConstanciasDc3(driveFileId: string, nombreArchivo: string): Observable<Blob> {
+    descargarArchivoHistorialConstanciasDc3(
+        driveFileId: string,
+        nombreArchivo: string,
+        programadoId?: number
+    ): Observable<Blob> {
+        const params: any = { nombre: nombreArchivo || 'documento.pdf' };
+        if (programadoId !== undefined && programadoId !== null) {
+            params.programado_id = String(programadoId);
+        }
+
         return this.httpClient.get(
             `${this.baseUrl}/historial-constancias-dc3/archivo/${encodeURIComponent(String(driveFileId || '').trim())}`,
             {
-                params: { nombre: nombreArchivo || 'documento.pdf' },
+                params,
                 responseType: 'blob'
             }
         );
@@ -5925,6 +5934,26 @@ export class BackendServices {
     descargarPdfReconocimientoIluminacion(estudioId: number): Observable<Blob> {
         return this.httpClient.get(
             `${this.baseUrl}/mediciones-ambientales/iluminacion/estudios/${estudioId}/reconocimiento/pdf`,
+            { responseType: 'blob' }
+        );
+    }
+
+    obtenerMedicionIluminacion(estudioId: number): Observable<any> {
+        return this.httpClient.get(
+            `${this.baseUrl}/mediciones-ambientales/iluminacion/estudios/${estudioId}/medicion`
+        );
+    }
+
+    guardarMedicionIluminacion(estudioId: number, payload: any): Observable<any> {
+        return this.httpClient.put(
+            `${this.baseUrl}/mediciones-ambientales/iluminacion/estudios/${estudioId}/medicion`,
+            payload
+        );
+    }
+
+    descargarPdfMedicionIluminacion(estudioId: number): Observable<Blob> {
+        return this.httpClient.get(
+            `${this.baseUrl}/mediciones-ambientales/iluminacion/estudios/${estudioId}/medicion/pdf`,
             { responseType: 'blob' }
         );
     }
