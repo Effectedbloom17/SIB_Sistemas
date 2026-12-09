@@ -5875,6 +5875,61 @@ export class BackendServices {
     }
 
     // =====================================================
+    // Mediciones Ambientales · Estudios de Iluminación (SP-F-25)
+    // =====================================================
+
+    listarAreasIluminacionNom025(): Observable<any> {
+        return this.httpClient.get(`${this.baseUrl}/mediciones-ambientales/iluminacion/areas`);
+    }
+
+    listarEmpresasEstudiosIluminacion(): Observable<any> {
+        return this.httpClient.get(`${this.baseUrl}/mediciones-ambientales/iluminacion/empresas`);
+    }
+
+    listarEstudiosIluminacionEmpresa(empresaId: number): Observable<any> {
+        return this.httpClient.get(
+            `${this.baseUrl}/mediciones-ambientales/iluminacion/empresas/${empresaId}/estudios`
+        );
+    }
+
+    crearEstudioIluminacion(payload: { empresaId: number; nombreEmpresa?: string }): Observable<any> {
+        return this.httpClient.post(`${this.baseUrl}/mediciones-ambientales/iluminacion/estudios`, payload);
+    }
+
+    obtenerEstudioIluminacion(estudioId: number): Observable<any> {
+        return this.httpClient.get(`${this.baseUrl}/mediciones-ambientales/iluminacion/estudios/${estudioId}`);
+    }
+
+    obtenerReconocimientoIluminacion(estudioId: number): Observable<any> {
+        return this.httpClient.get(
+            `${this.baseUrl}/mediciones-ambientales/iluminacion/estudios/${estudioId}/reconocimiento`
+        );
+    }
+
+    guardarReconocimientoIluminacion(estudioId: number, payload: any): Observable<any> {
+        return this.httpClient.put(
+            `${this.baseUrl}/mediciones-ambientales/iluminacion/estudios/${estudioId}/reconocimiento`,
+            payload
+        );
+    }
+
+    subirPlanosReconocimientoIluminacion(estudioId: number, archivo: File): Observable<any> {
+        const formData = new FormData();
+        formData.append('planos', archivo, archivo.name);
+        return this.httpClient.post(
+            `${this.baseUrl}/mediciones-ambientales/iluminacion/estudios/${estudioId}/reconocimiento/planos`,
+            formData
+        );
+    }
+
+    descargarPdfReconocimientoIluminacion(estudioId: number): Observable<Blob> {
+        return this.httpClient.get(
+            `${this.baseUrl}/mediciones-ambientales/iluminacion/estudios/${estudioId}/reconocimiento/pdf`,
+            { responseType: 'blob' }
+        );
+    }
+
+    // =====================================================
     // Módulo Ambiental (SP-F-15 / SP-F-28)
     // =====================================================
 

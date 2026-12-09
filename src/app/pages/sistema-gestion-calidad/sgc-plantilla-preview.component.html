@@ -12380,32 +12380,96 @@
                           <span class="sgc-f-16-block__badge">2</span>
                           <div>
                             <strong class="sgc-f-16-block__title">Datos del colaborador</strong>
-                            <span class="sgc-f-16-block__subtitle">Datos del usuario que solicita, tomados del sistema</span>
+                            <span class="sgc-f-16-block__subtitle">Elige un colaborador del control de vacaciones (ATH-F-14)</span>
                           </div>
                         </header>
                         <div class="sgc-f-24-datos__grid">
                           <div class="sgc-f-24-datos__card">
                             <span class="sgc-f-24-datos__label"><i class="fas fa-user" aria-hidden="true"></i> Nombre completo</span>
-                            <input class="dg-f05-field ath-f13-nombre-fijo" type="text"
-                              [value]="sol.nombreCompleto || 'Sin nombre en el sistema'" readonly tabindex="-1"
-                              aria-label="Nombre completo">
+                            <div class="ath-f-08-combo ath-f-08-combo--abajo"
+                              [class.ath-f-08-combo--open]="athF13NombreComboAbierto"
+                              (mousedown)="$event.stopPropagation()">
+                              <div class="ath-f-08-combo__control">
+                                <span class="ath-f-08-combo__icon" aria-hidden="true">
+                                  <i class="fas fa-search"></i>
+                                </span>
+                                <input class="ath-f-08-combo__input"
+                                  type="text"
+                                  name="athF13_nombre"
+                                  [ngModel]="textoComboNombreAthF13()"
+                                  (ngModelChange)="onNombreComboInputAthF13($event)"
+                                  (focus)="abrirComboNombreAthF13()"
+                                  (click)="abrirComboNombreAthF13()"
+                                  placeholder="Buscar colaborador del control…"
+                                  autocomplete="off"
+                                  [attr.aria-expanded]="athF13NombreComboAbierto"
+                                  aria-label="Nombre completo">
+                                <button *ngIf="sol.nombreCompleto || (athF13NombreComboAbierto && athF13NombreComboQuery)"
+                                  type="button"
+                                  class="ath-f-08-combo__clear"
+                                  (click)="limpiarNombreAthF13(); $event.stopPropagation()"
+                                  title="Limpiar nombre" aria-label="Limpiar nombre">
+                                  <i class="fas fa-times" aria-hidden="true"></i>
+                                </button>
+                                <span class="ath-f-08-combo__chevron" aria-hidden="true">
+                                  <i class="fas" [ngClass]="athF13NombreComboAbierto ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
+                                </span>
+                              </div>
+                              <div class="ath-f-08-combo__dropdown" *ngIf="athF13NombreComboAbierto" role="listbox">
+                                <div class="ath-f-08-combo__dropdown-head"
+                                  *ngIf="colaboradoresFiltradosAthF13.length">
+                                  <span class="ath-f-08-combo__dropdown-title">Control de vacaciones</span>
+                                  <span class="ath-f-08-combo__dropdown-count">{{ colaboradoresFiltradosAthF13.length }}</span>
+                                </div>
+                                <div class="ath-f-08-combo__state"
+                                  *ngIf="!colaboradoresFiltradosAthF13.length">
+                                  <span class="ath-f-08-combo__state-icon" aria-hidden="true">
+                                    <i class="fas fa-search"></i>
+                                  </span>
+                                  {{ athF13SaldoCargado && !colaboradoresOpcionesAthF13.length
+                                    ? 'No hay colaboradores en el control de vacaciones (ATH-F-14)'
+                                    : 'Sin coincidencias · busca por nombre, puesto o área' }}
+                                </div>
+                                <div class="ath-f-08-combo__options" *ngIf="colaboradoresFiltradosAthF13.length">
+                                  <button *ngFor="let emp of colaboradoresFiltradosAthF13; trackBy: trackByIdx"
+                                    type="button"
+                                    class="ath-f-08-combo__option"
+                                    [class.ath-f-08-combo__option--selected]="emp.nombreCompleto === sol.nombreCompleto"
+                                    (click)="seleccionarColaboradorAthF13(emp)">
+                                    <span class="ath-f-08-combo__option-icon" aria-hidden="true">
+                                      <i class="fas fa-user"></i>
+                                    </span>
+                                    <span class="ath-f-08-combo__option-text">
+                                      {{ emp.nombreCompleto }}
+                                      <small *ngIf="emp.puesto || emp.areaDepartamento" class="ath-f-11-combo-meta">
+                                        · {{ emp.puesto }}<ng-container *ngIf="emp.areaDepartamento"> · {{ emp.areaDepartamento }}</ng-container>
+                                      </small>
+                                    </span>
+                                    <span class="ath-f-08-combo__option-check"
+                                      *ngIf="emp.nombreCompleto === sol.nombreCompleto" aria-hidden="true">
+                                      <i class="fas fa-check"></i>
+                                    </span>
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
                           </div>
                           <label class="sgc-f-24-datos__card">
                             <span class="sgc-f-24-datos__label"><i class="fas fa-id-badge" aria-hidden="true"></i> Puesto</span>
                             <input class="dg-f05-field ath-f13-nombre-fijo" type="text"
-                              [value]="sol.puesto || 'Sin puesto en el sistema'" readonly tabindex="-1"
+                              [value]="sol.puesto || 'Se completa al elegir'" readonly tabindex="-1"
                               aria-label="Puesto">
                           </label>
                           <label class="sgc-f-24-datos__card">
                             <span class="sgc-f-24-datos__label"><i class="fas fa-building" aria-hidden="true"></i> Área / Departamento</span>
                             <input class="dg-f05-field ath-f13-nombre-fijo" type="text"
-                              [value]="sol.areaDepartamento || 'Sin área en el sistema'" readonly tabindex="-1"
+                              [value]="sol.areaDepartamento || 'Se completa al elegir'" readonly tabindex="-1"
                               aria-label="Área o departamento">
                           </label>
                           <label class="sgc-f-24-datos__card sgc-f-24-datos__card--fecha">
                             <span class="sgc-f-24-datos__label"><i class="fas fa-calendar-day" aria-hidden="true"></i> Fecha de ingreso</span>
                             <input class="dg-f05-field ath-f13-nombre-fijo" type="text"
-                              [value]="sol.fechaIngreso ? formatearFechaCortaAthF13(sol.fechaIngreso) : 'Sin fecha en el control'" readonly tabindex="-1"
+                              [value]="sol.fechaIngreso ? formatearFechaCortaAthF13(sol.fechaIngreso) : 'Se completa al elegir'" readonly tabindex="-1"
                               aria-label="Fecha de ingreso">
                           </label>
                         </div>

@@ -3092,7 +3092,8 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
   /** Evita bucles al recalcular días ↔ fechas. */
   private athF13SyncFechasLock = false;
   readonly athF13CalDiasSemana = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
-  private athF13SaldoPorNombre = new Map<string, { diasDisponibles: number; fechaIngreso: string }>();
+  private athF13SaldoPorNombre = new Map<string, { nombreCompleto: string; diasDisponibles: number; fechaIngreso: string }>();
+  athF13SaldoCargado = false;
   athF13AvisoAjuste = '';
   athF14Filas: AthF14Fila[] = [];
   athF14DriveFileId = '1Fxn1FNWcByT3RcinuVmmf4IgPR4g1AVksYF149-YvBc';
@@ -18930,26 +18931,31 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
   }
 
   private cargarDiasDisponiblesAthF13(): void {
+    this.athF13SaldoCargado = false;
     this.backendService.cargarAthF14Formato()
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (res) => {
           const filas = Array.isArray(res?.datos?.filas) ? res.datos.filas : [];
-          const mapa = new Map<string, { diasDisponibles: number; fechaIngreso: string }>();
+          const mapa = new Map<string, { nombreCompleto: string; diasDisponibles: number; fechaIngreso: string }>();
           for (const fila of filas) {
-            const clave = this.normalizarTextoAthF13(fila?.nombreCompleto || '');
+            const nombreCompleto = String(fila?.nombreCompleto || '').trim();
+            const clave = this.normalizarTextoAthF13(nombreCompleto);
             if (!clave) continue;
             const n = Number(fila?.diasDisponibles);
             mapa.set(clave, {
+              nombreCompleto,
               diasDisponibles: Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0,
               fechaIngreso: String(fila?.fechaIngreso || '').trim()
             });
           }
           this.athF13SaldoPorNombre = mapa;
+          this.athF13SaldoCargado = true;
           this.refrescarIdentidadSolicitudAbiertaAthF13();
         },
         error: () => {
           this.athF13SaldoPorNombre = new Map();
+          this.athF13SaldoCargado = true;
         }
       });
   }
@@ -19039,48 +19045,50 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
   }
 
   get colaboradoresOpcionesAthF13(): Array<{ nombreCompleto: string; puesto: string; areaDepartamento: string }> {
-    const mapa = new Map<string, { nombreCompleto: string; puesto: string; areaDepartamento: string }>();
-    for (const solicitud of this.athF13Form?.solicitudes || []) {
-      const nombre = String(solicitud?.nombreCompleto || '').trim();
-      if (!nombre) continue;
-      mapa.set(this.normalizarTextoAthF13(nombre), {
-        nombreCompleto: nombre,
-        puesto: String(solicitud.puesto || '').trim(),
-        areaDepartamento: String(solicitud.areaDepartamento || '').trim()
-      });
-    }
+    const catalogo = new Map<string, { nombreCompleto: string; puesto: string; areaDepartamento: string }>();
     for (const emp of this.athF13ColaboradoresCatalogo) {
       const key = this.normalizarTextoAthF13(emp.nombreCompleto);
-      const prev = mapa.get(key);
-      mapa.set(key, {
+      if (!key) continue;
+      catalogo.set(key, {
         nombreCompleto: emp.nombreCompleto,
-        puesto: emp.puesto || prev?.puesto || '',
-        areaDepartamento: emp.areaDepartamento || prev?.areaDepartamento || ''
+        puesto: emp.puesto || '',
+        areaDepartamento: emp.areaDepartamento || ''
       });
     }
-    return Array.from(mapa.values())
-      .sort((a, b) => a.nombreCompleto.localeCompare(b.nombreCompleto, 'es'));
+
+    const opciones: Array<{ nombreCompleto: string; puesto: string; areaDepartamento: string }> = [];
+    for (const [clave, saldo] of this.athF13SaldoPorNombre.entries()) {
+      const emp = catalogo.get(clave);
+      opciones.push({
+        nombreCompleto: emp?.nombreCompleto || saldo.nombreCompleto,
+        puesto: emp?.puesto || '',
+        areaDepartamento: emp?.areaDepartamento || ''
+      });
+    }
+
+    // Gestores ven a todos los del control; el resto solo puede elegir su propio registro.
+    if (!this.athF13EsGestorVacaciones) {
+      const propio = this.claveNombreAthF13(
+        this.athF13Acceso.nombreRegistrado || this.perfilActivoAthF13().nombreCompleto || ''
+      );
+      return opciones
+        .filter((e) => this.claveNombreAthF13(e.nombreCompleto) === propio)
+        .sort((a, b) => a.nombreCompleto.localeCompare(b.nombreCompleto, 'es'));
+    }
+
+    return opciones.sort((a, b) => a.nombreCompleto.localeCompare(b.nombreCompleto, 'es'));
   }
 
   get colaboradoresFiltradosAthF13(): Array<{ nombreCompleto: string; puesto: string; areaDepartamento: string }> {
     const query = this.normalizarTextoAthF13(this.athF13NombreComboQuery);
     const base = this.colaboradoresOpcionesAthF13;
-    if (!query) return base.slice(0, 40);
+    if (!query) return base.slice(0, 60);
     return base
       .filter((e) =>
         [e.nombreCompleto, e.puesto, e.areaDepartamento]
           .some((v) => this.normalizarTextoAthF13(v).includes(query))
       )
-      .slice(0, 40);
-  }
-
-  get textoLibreNombreAthF13(): string {
-    const q = String(this.athF13NombreComboQuery || '').trim();
-    if (!q) return '';
-    const existe = this.colaboradoresOpcionesAthF13.some(
-      (e) => this.normalizarTextoAthF13(e.nombreCompleto) === this.normalizarTextoAthF13(q)
-    );
-    return existe ? '' : q;
+      .slice(0, 60);
   }
 
   textoComboNombreAthF13(): string {
@@ -19094,12 +19102,8 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
   }
 
   onNombreComboInputAthF13(valor: string): void {
-    if (!this.athF13SolicitudActiva) return;
     this.athF13NombreComboAbierto = true;
     this.athF13NombreComboQuery = valor;
-    this.athF13SolicitudActiva.nombreCompleto = valor;
-    this.athF13AvisoAjuste = '';
-    this.onAthF13Editado();
   }
 
   seleccionarColaboradorAthF13(emp: { nombreCompleto: string; puesto: string; areaDepartamento: string }): void {
@@ -19107,16 +19111,8 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
     this.athF13SolicitudActiva.nombreCompleto = emp.nombreCompleto;
     this.athF13SolicitudActiva.puesto = emp.puesto || '';
     this.athF13SolicitudActiva.areaDepartamento = emp.areaDepartamento || '';
+    this.athF13SolicitudActiva.fechaIngreso = this.fechaIngresoDeNombreAthF13(emp.nombreCompleto);
     this.athF13NombreComboQuery = emp.nombreCompleto;
-    this.athF13NombreComboAbierto = false;
-    this.ajustarRangoAlSaldoAthF13();
-    this.onAthF13Editado();
-  }
-
-  usarNombreLibreAthF13(nombre: string): void {
-    if (!this.athF13SolicitudActiva) return;
-    this.athF13SolicitudActiva.nombreCompleto = String(nombre || '').trim();
-    this.athF13NombreComboQuery = this.athF13SolicitudActiva.nombreCompleto;
     this.athF13NombreComboAbierto = false;
     this.ajustarRangoAlSaldoAthF13();
     this.onAthF13Editado();
@@ -19125,8 +19121,12 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
   limpiarNombreAthF13(): void {
     if (!this.athF13SolicitudActiva) return;
     this.athF13SolicitudActiva.nombreCompleto = '';
+    this.athF13SolicitudActiva.puesto = '';
+    this.athF13SolicitudActiva.areaDepartamento = '';
+    this.athF13SolicitudActiva.fechaIngreso = '';
     this.athF13NombreComboQuery = '';
     this.athF13NombreComboAbierto = false;
+    this.athF13AvisoAjuste = '';
     this.onAthF13Editado();
   }
 

@@ -1,0 +1,821 @@
+<div class="header header-bg-image pe-header pb-5 pt-4 pt-md-5 d-flex align-items-center position-relative overflow-hidden">
+  <div class="pe-header__veil" aria-hidden="true"></div>
+  <div class="container-fluid d-flex align-items-center justify-content-center position-relative" style="z-index: 2;">
+    <div class="text-center pe-header__inner">
+      <div class="icon icon-shape text-white rounded-circle shadow pe-header__icon">
+        <i class="fas fa-lightbulb"></i>
+      </div>
+      <h1 class="text-white mb-0 pe-header__title">Estudios de Iluminación</h1>
+      <p class="text-white pe-header__sub">Mediciones Ambientales · SP-F-25</p>
+    </div>
+  </div>
+</div>
+
+<div class="container-fluid mt--4 mi-page" [class.mi-page--wide]="vista === 'nodos'">
+  <div class="row justify-content-center">
+    <div [ngClass]="vista === 'nodos' ? 'col-12' : 'col-xl-11'">
+
+      <!-- ===== EMPRESAS ===== -->
+      <ng-container *ngIf="vista === 'empresas'">
+        <div class="card shadow border-0 mi-panel mi-inicio mi-inicio--compact">
+          <div class="card-body mi-inicio__body">
+            <div class="mi-search">
+              <i class="fas fa-search"></i>
+              <input type="search"
+                     [(ngModel)]="textoBusqueda"
+                     (ngModelChange)="filtrarEmpresas()"
+                     placeholder="Buscar empresa, RFC o ubicación…">
+            </div>
+          </div>
+        </div>
+
+        <div *ngIf="cargando" class="text-center py-4 text-muted">
+          <i class="fas fa-spinner fa-spin fa-2x"></i>
+        </div>
+
+        <section class="mi-archivero" *ngIf="!cargando">
+          <div class="mi-archivero__head">
+            <div>
+              <h3 class="mi-archivero__title">Empresas con estudios</h3>
+            </div>
+            <span class="mi-archivero__count" *ngIf="empresasConEstudios.length">
+              {{ empresasConEstudios.length }}
+            </span>
+          </div>
+
+          <div *ngIf="empresasFiltradas.length === 0" class="mi-archivero__empty">
+            <i class="fas fa-building"></i>
+            <p>No se encontraron empresas con ese criterio.</p>
+          </div>
+
+          <div class="mi-empresa-grid" *ngIf="empresasConEstudios.length">
+            <button type="button"
+                    class="mi-empresa-card"
+                    *ngFor="let empresa of empresasConEstudios"
+                    (click)="abrirEmpresa(empresa)">
+              <div class="mi-empresa-card__head">
+                <ng-container *ngIf="getLogoUrl(empresa) as logoUrl; else iniCon">
+                  <div class="mi-avatar mi-avatar--logo mi-avatar--lg">
+                    <img [src]="logoUrl" [alt]="empresa.nombre_empresa" (error)="onLogoError(empresa)">
+                  </div>
+                </ng-container>
+                <ng-template #iniCon>
+                  <div class="mi-avatar mi-avatar--lg">{{ getIniciales(empresa.nombre_empresa) }}</div>
+                </ng-template>
+                <div class="mi-empresa-card__meta">
+                  <h5 class="mi-empresa-card__name">{{ empresa.nombre_empresa }}</h5>
+                  <small class="mi-empresa-card__rfc">RFC: {{ empresa.rfc || '—' }}</small>
+                  <small class="mi-empresa-card__loc" *ngIf="getUbicacion(empresa) as ubi">
+                    <i class="fas fa-map-marker-alt"></i> {{ ubi }}
+                  </small>
+                </div>
+              </div>
+              <div class="mi-empresa-card__meter">
+                <span class="mi-empresa-card__meter-icon"><i class="fas fa-lightbulb"></i></span>
+                <span class="mi-empresa-card__meter-body">
+                  <strong>{{ empresa.estudios_totales || 0 }}</strong>
+                  <small>Estudios</small>
+                </span>
+                <span class="mi-empresa-card__bar" aria-hidden="true">
+                  <span [style.width.%]="empresa.estudios_totales > 0 ? 100 : 0"></span>
+                </span>
+              </div>
+              <div class="mi-empresa-card__cta">
+                Abrir empresa <i class="fas fa-arrow-right"></i>
+              </div>
+            </button>
+          </div>
+
+          <div class="mi-archivero__split" *ngIf="empresasSinEstudios.length">
+            <div class="mi-archivero__head mi-archivero__head--sub">
+              <div>
+                <h3 class="mi-archivero__title">Empresas sin estudios</h3>
+              </div>
+              <span class="mi-archivero__count mi-archivero__count--muted">
+                {{ empresasSinEstudios.length }}
+              </span>
+            </div>
+
+            <div class="mi-empresa-grid">
+              <button type="button"
+                      class="mi-empresa-card mi-empresa-card--empty"
+                      *ngFor="let empresa of empresasSinEstudios"
+                      (click)="abrirEmpresa(empresa)">
+                <div class="mi-empresa-card__head">
+                  <ng-container *ngIf="getLogoUrl(empresa) as logoUrl; else iniSin">
+                    <div class="mi-avatar mi-avatar--logo mi-avatar--lg">
+                      <img [src]="logoUrl" [alt]="empresa.nombre_empresa" (error)="onLogoError(empresa)">
+                    </div>
+                  </ng-container>
+                  <ng-template #iniSin>
+                    <div class="mi-avatar mi-avatar--lg mi-avatar--muted">{{ getIniciales(empresa.nombre_empresa) }}</div>
+                  </ng-template>
+                  <div class="mi-empresa-card__meta">
+                    <h5 class="mi-empresa-card__name">{{ empresa.nombre_empresa }}</h5>
+                    <small class="mi-empresa-card__rfc">RFC: {{ empresa.rfc || '—' }}</small>
+                    <small class="mi-empresa-card__loc" *ngIf="getUbicacion(empresa) as ubi">
+                      <i class="fas fa-map-marker-alt"></i> {{ ubi }}
+                    </small>
+                  </div>
+                </div>
+                <div class="mi-empresa-card__meter mi-empresa-card__meter--empty">
+                  <span class="mi-empresa-card__meter-icon"><i class="fas fa-folder-open"></i></span>
+                  <span class="mi-empresa-card__meter-body">
+                    <strong>0</strong>
+                    <small>Estudios</small>
+                  </span>
+                </div>
+                <div class="mi-empresa-card__cta">
+                  Iniciar medición <i class="fas fa-arrow-right"></i>
+                </div>
+              </button>
+            </div>
+          </div>
+        </section>
+      </ng-container>
+
+      <!-- ===== MENÚ EMPRESA: Nueva medición | Archivero ===== -->
+      <ng-container *ngIf="vista === 'menu'">
+        <div class="card shadow-lg border-0 mi-panel mi-menu">
+          <div class="card-header border-0 mi-panel__header">
+            <button class="mi-back" type="button" (click)="volverEmpresas()">
+              <i class="fas fa-arrow-left"></i> Volver a empresas
+            </button>
+            <div class="mi-menu__brand">
+              <ng-container *ngIf="getLogoUrl(empresaSeleccionada) as logoUrl; else menuIni">
+                <div class="mi-avatar mi-avatar--logo mi-avatar--lg">
+                  <img [src]="logoUrl" [alt]="empresaSeleccionada?.nombre_empresa" (error)="onLogoError(empresaSeleccionada)">
+                </div>
+              </ng-container>
+              <ng-template #menuIni>
+                <div class="mi-avatar mi-avatar--lg">{{ getIniciales(empresaSeleccionada?.nombre_empresa) }}</div>
+              </ng-template>
+              <div>
+                <h2 class="mi-panel__title mi-menu__company">{{ empresaSeleccionada?.nombre_empresa }}</h2>
+                <small class="mi-menu__meta" *ngIf="getUbicacion(empresaSeleccionada) as ubi">
+                  <i class="fas fa-map-marker-alt"></i> {{ ubi }}
+                  <span *ngIf="empresaSeleccionada?.rfc"> · RFC {{ empresaSeleccionada.rfc }}</span>
+                </small>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-body mi-menu__body">
+            <div class="mi-choice-grid">
+              <button type="button"
+                      class="mi-choice-card mi-choice-card--nueva"
+                      (click)="elegirNuevaMedicion()"
+                      [disabled]="guardando">
+                <span class="mi-choice-card__accent" aria-hidden="true"></span>
+                <div class="mi-choice-card__top">
+                  <span class="mi-choice-card__badge">Nueva</span>
+                  <span class="mi-choice-card__hint">Medición SP-F-25</span>
+                </div>
+                <div class="mi-choice-card__media">
+                  <div class="mi-illus mi-illus--lux" aria-hidden="true">
+                    <div class="mi-lux mi-lux--lg">
+                      <span class="mi-lux__glow"></span>
+                      <span class="mi-lux__bulb">
+                        <i class="fas fa-lightbulb"></i>
+                      </span>
+                      <span class="mi-lux__base"></span>
+                      <span class="mi-lux__rays">
+                        <i></i><i></i><i></i><i></i><i></i><i></i>
+                      </span>
+                      <span class="mi-lux__meter">
+                        <em>lx</em>
+                        <strong>+</strong>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div class="mi-choice-card__copy">
+                  <span class="mi-choice-card__title">Nueva medición</span>
+                  <span class="mi-choice-card__desc">Inicia un estudio con carpeta Drive y reconocimiento.</span>
+                </div>
+                <span class="mi-choice-card__cta">
+                  Continuar <i class="fas fa-arrow-right"></i>
+                </span>
+              </button>
+
+              <button type="button"
+                      class="mi-choice-card mi-choice-card--archivo"
+                      (click)="elegirArchivero()">
+                <span class="mi-choice-card__accent" aria-hidden="true"></span>
+                <div class="mi-choice-card__top">
+                  <span class="mi-choice-card__badge">Archivo</span>
+                  <span class="mi-choice-card__hint">Consulta y seguimiento</span>
+                </div>
+                <div class="mi-choice-card__media">
+                  <div class="mi-illus mi-illus--folders" aria-hidden="true">
+                    <div class="mi-binder mi-binder--1">
+                      <span class="mi-binder__hole mi-binder__hole--top"></span>
+                      <span class="mi-binder__label"></span>
+                      <span class="mi-binder__hole mi-binder__hole--bot"></span>
+                    </div>
+                    <div class="mi-binder mi-binder--2">
+                      <span class="mi-binder__hole mi-binder__hole--top"></span>
+                      <span class="mi-binder__label"></span>
+                      <span class="mi-binder__hole mi-binder__hole--bot"></span>
+                    </div>
+                    <div class="mi-binder mi-binder--3">
+                      <span class="mi-binder__hole mi-binder__hole--top"></span>
+                      <span class="mi-binder__label"></span>
+                      <span class="mi-binder__hole mi-binder__hole--bot"></span>
+                    </div>
+                    <div class="mi-binder mi-binder--4">
+                      <span class="mi-binder__hole mi-binder__hole--top"></span>
+                      <span class="mi-binder__label"></span>
+                      <span class="mi-binder__hole mi-binder__hole--bot"></span>
+                    </div>
+                  </div>
+                </div>
+                <div class="mi-choice-card__copy">
+                  <span class="mi-choice-card__title">Revisar archivero</span>
+                  <span class="mi-choice-card__desc">Consulta estudios existentes y retoma mediciones en proceso.</span>
+                </div>
+                <span class="mi-choice-card__cta">
+                  Abrir archivero <i class="fas fa-arrow-right"></i>
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </ng-container>
+
+      <!-- ===== ESTUDIOS DE LA EMPRESA ===== -->
+      <ng-container *ngIf="vista === 'estudios'">
+        <div class="card shadow-lg border-0 mi-panel mi-archivero-panel">
+          <div class="card-header border-0 mi-panel__header">
+            <button class="mi-back" type="button" (click)="volverMenu()">
+              <i class="fas fa-arrow-left"></i> Menú de la empresa
+            </button>
+            <div class="mi-archivero-hero">
+              <div>
+                <h2 class="mi-panel__title">{{ empresaSeleccionada?.nombre_empresa }}</h2>
+                <p class="mi-archivero-hero__desc">Archivero de mediciones SP-F-25</p>
+              </div>
+              <div class="mi-archivero-hero__actions">
+                <span class="mi-archivero-hero__count" *ngIf="estudios.length">
+                  {{ estudios.length }} estudio{{ estudios.length === 1 ? '' : 's' }}
+                </span>
+                <button type="button" class="btn mi-cta mi-cta--lg" (click)="crearEstudio()" [disabled]="guardando">
+                  <i class="fas fa-plus mr-1"></i>
+                  Nueva medición
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="card-body">
+            <div *ngIf="cargando" class="text-center py-4 text-muted">
+              <i class="fas fa-spinner fa-spin"></i>
+            </div>
+
+            <div *ngIf="!cargando && estudios.length === 0" class="mi-empty mi-empty--rich">
+              <div class="mi-empty__icon"><i class="fas fa-folder-open"></i></div>
+              <h4>Archivero vacío</h4>
+              <p>Aún no hay mediciones para esta empresa. Crea la primera para iniciar el reconocimiento SP-F-25.</p>
+              <button type="button" class="btn mi-cta" (click)="crearEstudio()" [disabled]="guardando">
+                <i class="fas fa-lightbulb mr-1"></i> Crear primera medición
+              </button>
+            </div>
+
+            <div class="mi-estudio-grid" *ngIf="!cargando && estudios.length">
+              <button type="button"
+                      class="mi-estudio-card mi-estudio-card--pro"
+                      *ngFor="let est of estudios"
+                      (click)="abrirEstudio(est)">
+                <div class="mi-estudio-card__glow" aria-hidden="true"></div>
+                <div class="mi-estudio-card__top">
+                  <div class="mi-estudio-card__icon"><i class="fas fa-lightbulb"></i></div>
+                  <span class="mi-pill"
+                        [class.mi-pill--ok]="est.nodosEstado?.reconocimiento === 'completo'"
+                        [class.mi-pill--warn]="est.nodosEstado?.reconocimiento !== 'completo'">
+                    {{ est.nodosEstado?.reconocimiento === 'completo' ? 'Reconocimiento listo' : 'En proceso' }}
+                  </span>
+                </div>
+                <div class="mi-estudio-card__body">
+                  <strong>{{ est.codigoCarpeta }}</strong>
+                  <small>Año {{ est.anio }} · Estudio #{{ est.sumatorio }}</small>
+                </div>
+                <div class="mi-estudio-card__nodes">
+                  <span *ngFor="let nodo of nodos"
+                        class="mi-estudio-card__node"
+                        [class.is-done]="nodo.id === 'reconocimiento' && est.nodosEstado?.reconocimiento === 'completo'"
+                        [class.is-current]="nodo.id === 'reconocimiento' && est.nodosEstado?.reconocimiento !== 'completo'"
+                        [title]="nodo.nombre">
+                    <i class="fas" [ngClass]="(nodo.id === 'reconocimiento' && est.nodosEstado?.reconocimiento === 'completo') ? 'fa-check' : nodo.icono"></i>
+                  </span>
+                </div>
+                <div class="mi-estudio-card__progress">
+                  <div class="mi-estudio-card__bar">
+                    <span [style.width.%]="progresoEstudio(est)"></span>
+                  </div>
+                  <em>{{ progresoEstudio(est) }}%</em>
+                </div>
+                <div class="mi-estudio-card__foot">
+                  <span>Abrir estudio</span>
+                  <i class="fas fa-arrow-right"></i>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      </ng-container>
+
+      <!-- ===== NODOS + RECONOCIMIENTO ===== -->
+      <ng-container *ngIf="vista === 'nodos'">
+        <div class="card shadow-lg border-0 mi-panel mb-3">
+          <div class="card-header border-0 mi-panel__header">
+            <button class="mi-back" type="button" (click)="volverEstudios()">
+              <i class="fas fa-arrow-left"></i> Estudios
+            </button>
+            <span class="mi-eyebrow">{{ estudioSeleccionado?.codigoCarpeta }}</span>
+            <h2 class="mi-panel__title">{{ empresaSeleccionada?.nombre_empresa }}</h2>
+          </div>
+
+          <div class="card-body pt-0">
+            <div class="mi-nodes">
+              <div class="mi-nodes__progress">
+                <div class="mi-nodes__progress-track">
+                  <span [style.width.%]="progresoNodos"></span>
+                </div>
+                <strong>{{ progresoNodos }}%</strong>
+              </div>
+              <div class="mi-nodes__rail" role="tablist" aria-label="Nodos del estudio">
+                <div class="mi-nodes__line" aria-hidden="true">
+                  <span [style.width.%]="progresoNodos"></span>
+                </div>
+                <button type="button"
+                        class="mi-nodes__step"
+                        *ngFor="let nodo of nodos; let i = index"
+                        [class.is-active]="nodoActivo === nodo.id"
+                        [class.is-completed]="isNodoCompleto(nodo.id)"
+                        [class.is-locked]="nodo.id !== 'reconocimiento' && !isNodoCompleto(nodo.id)"
+                        [class.is-next]="nodo.id === 'medicion' && !isNodoCompleto(nodo.id) && nodoActivo !== 'medicion'"
+                        (click)="seleccionarNodo(nodo.id)">
+                  <span class="mi-nodes__circle">
+                    <i *ngIf="isNodoCompleto(nodo.id)" class="fas fa-check"></i>
+                    <i *ngIf="!isNodoCompleto(nodo.id)" class="fas" [ngClass]="nodo.icono"></i>
+                  </span>
+                  <span class="mi-nodes__label">
+                    <strong>{{ nodo.nombre }}</strong>
+                    <small>{{ nodo.codigo }}</small>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="spf25-desk" *ngIf="nodoActivo === 'reconocimiento'">
+          <div class="spf25-toolbar">
+            <div class="spf25-toolbar__hint">
+              <i class="fas fa-file-word"></i>
+              <span>
+                Vista editable del formato SP-F-25 · se guarda en Drive como el Word oficial
+                <em *ngIf="borradorLocalActivo" class="spf25-toolbar__draft">· borrador local activo</em>
+              </span>
+            </div>
+            <div class="spf25-toolbar__actions">
+              <button type="button" class="spf25-btn spf25-btn--ghost" (click)="descargarPdf()" [disabled]="guardando">
+                <i class="fas fa-file-pdf"></i> Descargar PDF
+              </button>
+              <button type="button"
+                      class="spf25-btn spf25-btn--ghost"
+                      (click)="abrirEditorWord()"
+                      [disabled]="guardando || !wordUrl"
+                      title="{{ wordUrl ? 'Abrir en el editor integrado' : 'Guarda primero para generar el Word' }}">
+                <i class="fas fa-file-word"></i> Abrir Word
+              </button>
+              <button type="button" class="spf25-btn spf25-btn--primary" (click)="guardar(false)" [disabled]="guardando">
+                <i class="fas" [ngClass]="guardando ? 'fa-spinner fa-spin' : 'fa-database'"></i> Guardar
+              </button>
+              <button type="button" class="spf25-btn spf25-btn--ok" (click)="guardar(true)" [disabled]="guardando">
+                <i class="fas fa-check"></i> Completar nodo
+              </button>
+            </div>
+          </div>
+
+          <div *ngIf="cargando" class="spf25-loading">
+            <i class="fas fa-spinner fa-spin"></i>
+            <span>Cargando formato…</span>
+          </div>
+
+          <article class="spf25-sheet" *ngIf="!cargando" aria-label="SP-F-25 Hoja de reconocimiento">
+            <header class="spf25-masthead" role="banner">
+              <div class="spf25-masthead__brand">
+                <img *ngIf="logoBiznagaOk"
+                     src="assets/img/logo_biznaga.png"
+                     alt="Biznaga"
+                     class="spf25-masthead__logo"
+                     (error)="onLogoBiznagaError()">
+                <div *ngIf="!logoBiznagaOk" class="spf25-masthead__brand-fallback" aria-hidden="true">
+                  <strong>BIZNAGA</strong>
+                  <small>Seguridad e Higiene Industrial &amp; Ambiental</small>
+                </div>
+              </div>
+              <div class="spf25-masthead__body">
+                <div class="spf25-masthead__center">
+                  <p class="spf25-masthead__clause">SISTEMA DE GESTIÓN DE CALIDAD</p>
+                  <h3 class="spf25-masthead__title">Hoja de reconocimiento de condiciones de iluminación</h3>
+                </div>
+                <aside class="spf25-masthead__meta" aria-label="Control documental">
+                  <div class="spf25-masthead__meta-row"><em>Código</em><strong>SP-F-25</strong></div>
+                  <div class="spf25-masthead__meta-row"><em>Revisión</em><strong>00</strong></div>
+                  <div class="spf25-masthead__meta-row"><em>Fecha de rev.</em><strong>15-08-25</strong></div>
+                </aside>
+              </div>
+            </header>
+
+            <div class="spf25-sheet__heading-wrap">
+              <div class="spf25-sheet__heading-card">
+                <span class="spf25-sheet__heading-icon" aria-hidden="true">
+                  <i class="fas fa-lightbulb"></i>
+                </span>
+                <div class="spf25-sheet__heading-copy">
+                  <div class="spf25-sheet__heading-row">
+                    <h2 class="spf25-sheet__heading">Reconocimiento de las condiciones de iluminación</h2>
+                    <span *ngIf="completado" class="spf25-badge-ok"><i class="fas fa-check-circle"></i> Completado</span>
+                  </div>
+                  <p class="spf25-sheet__heading-sub">
+                    Formato SP-F-25 · NOM-025-STPS-2008. Captura distribución de áreas, potencia de lámparas,
+                    tareas visuales y la percepción del trabajador sobre las condiciones de iluminación.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- A) -->
+            <section class="spf25-block">
+              <div class="spf25-block__head">
+                <div class="spf25-aside-mark" aria-hidden="true">
+                  <span class="spf25-aside-mark__code">A</span>
+                </div>
+                <div class="spf25-aside-lead">
+                  <p class="spf25-block__lead">
+                    Distribución de las áreas de trabajo, del sistema de iluminación (número y distribución de luminarias),
+                    de la maquinaria y del equipo de trabajo.
+                  </p>
+                </div>
+              </div>
+              <label class="spf25-dropzone"
+                     [class.is-filled]="!!planos?.nombre"
+                     [class.is-preview]="!!planosPreviewUrl"
+                     [class.is-busy]="subiendoPlanos">
+                <input #planosInput type="file" hidden
+                       accept="image/*,.pdf,.dwg,.dxf,.png,.jpg,.jpeg"
+                       (change)="onSeleccionarPlanos($event)"
+                       [disabled]="subiendoPlanos">
+                <button type="button"
+                        class="spf25-dropzone__preview"
+                        *ngIf="planosPreviewUrl"
+                        (click)="abrirVisorPlanos($event)"
+                        title="Ampliar imagen">
+                  <img [src]="planosPreviewUrl"
+                       alt="Plano de instalación"
+                       (error)="onPlanosPreviewError()">
+                  <span class="spf25-dropzone__zoom"><i class="fas fa-search-plus"></i></span>
+                </button>
+                <div class="spf25-dropzone__icon" *ngIf="!planosPreviewUrl">
+                  <i class="fas" [ngClass]="subiendoPlanos ? 'fa-spinner fa-spin' : (planos?.nombre ? 'fa-file-alt' : 'fa-cloud-upload-alt')"></i>
+                </div>
+                <div class="spf25-dropzone__meta">
+                  <div class="spf25-dropzone__copy">
+                    <strong *ngIf="!planos?.nombre && !subiendoPlanos">Insertar planos de instalación</strong>
+                    <strong *ngIf="subiendoPlanos">Subiendo archivo…</strong>
+                    <strong *ngIf="planos?.nombre && !subiendoPlanos && !planosPreviewUrl">Archivo cargado</strong>
+                    <small *ngIf="planosPreviewUrl">Haz clic en la imagen para ampliarla · usa Cambiar para reemplazarla</small>
+                    <small *ngIf="!planosPreviewUrl">Instalación eléctrica, maquinaria y equipo · imagen o PDF</small>
+                  </div>
+                  <span class="spf25-dropzone__cta"
+                        (click)="planosPreviewUrl ? dispararSeleccionPlanos($event) : null">
+                    {{ planos?.nombre ? 'Cambiar' : 'Elegir archivo' }}
+                  </span>
+                </div>
+              </label>
+            </section>
+
+            <!-- B) -->
+            <section class="spf25-block">
+              <div class="spf25-block__head">
+                <div class="spf25-aside-mark" aria-hidden="true">
+                  <span class="spf25-aside-mark__code">B</span>
+                </div>
+                <div class="spf25-aside-lead">
+                  <p class="spf25-block__lead">Potencia de las lámparas.</p>
+                </div>
+              </div>
+              <div class="spf25-potencia-list" [class.is-select-open]="areaMenuAbierto !== null">
+                <article class="spf25-area-card"
+                         *ngFor="let fila of potenciaFilas; let i = index"
+                         [class.is-select-open]="areaMenuAbierto === i"
+                         [class.is-filled]="!!fila.clave">
+                  <header class="spf25-area-card__head">
+                    <div class="spf25-area-card__badge">
+                      <span>{{ i + 1 }}</span>
+                      <small>Área</small>
+                    </div>
+                    <div class="spf25-area-card__title">
+                      <em>Área de trabajo NOM-025</em>
+                      <strong>Tabla 1 · NOM-025-STPS-2008</strong>
+                    </div>
+                    <button type="button" class="spf25-icon-btn" (click)="eliminarFilaPotencia(i)" title="Quitar área">
+                      <i class="fas fa-times"></i>
+                    </button>
+                  </header>
+
+                  <div class="spf25-area-card__body">
+                    <div class="spf25-area-card__pick">
+                      <div class="spf25-select spf25-select--area spf25-select--compact"
+                           [class.is-open]="areaMenuAbierto === i">
+                        <button type="button"
+                                class="spf25-select__trigger"
+                                [class.is-empty]="!fila.clave"
+                                (click)="toggleAreaMenu(i, $event)">
+                          <span class="spf25-select__icon" aria-hidden="true">
+                            <i class="fas fa-map-marker-alt"></i>
+                          </span>
+                          <span class="spf25-select__value" *ngIf="fila.clave">
+                            <strong>{{ etiquetaCortaArea(fila.clave) }}</strong>
+                          </span>
+                          <span class="spf25-select__placeholder" *ngIf="!fila.clave">
+                            Seleccionar área…
+                          </span>
+                          <i class="fas fa-chevron-down"></i>
+                        </button>
+                        <div class="spf25-select__menu" *ngIf="areaMenuAbierto === i" (click)="$event.stopPropagation()">
+                          <button type="button"
+                                  class="spf25-select__option"
+                                  *ngFor="let a of areasDisponiblesPara(fila)"
+                                  [class.is-active]="a.clave === fila.clave"
+                                  (click)="elegirArea(fila, a, $event)">
+                            <span class="spf25-select__option-main">
+                              <strong>{{ a.etiquetaCorta || a.areaTrabajo }}</strong>
+                              <small>{{ a.areaTrabajo }}</small>
+                            </span>
+                          </button>
+                          <div class="spf25-select__empty" *ngIf="areasDisponiblesPara(fila).length === 0">
+                            No hay más áreas disponibles
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="spf25-area-card__metrics">
+                      <label class="spf25-area-card__metric">
+                        <span class="spf25-area-card__metric-label">
+                          <i class="fas fa-lightbulb"></i> Número de lámparas
+                        </span>
+                        <input class="spf25-field spf25-field--center spf25-field--writable"
+                               type="number" min="0" step="1"
+                               [(ngModel)]="fila.numLamparas" placeholder="Ej. 12">
+                      </label>
+                      <label class="spf25-area-card__metric">
+                        <span class="spf25-area-card__metric-label">
+                          <i class="fas fa-bolt"></i> Potencia Watts (W)
+                        </span>
+                        <div class="spf25-unit-field">
+                          <input class="spf25-field spf25-field--center spf25-field--writable"
+                                 type="number" min="0" step="1"
+                                 [(ngModel)]="fila.potencia" placeholder="Ej. 40">
+                          <span class="spf25-unit-field__suffix">W</span>
+                        </div>
+                      </label>
+                    </div>
+                  </div>
+                </article>
+              </div>
+              <button type="button"
+                      class="spf25-add-row"
+                      (click)="agregarFilaPotencia()"
+                      [disabled]="!puedeAgregarArea()">
+                <i class="fas fa-plus"></i> Agregar área
+              </button>
+            </section>
+
+            <!-- C) -->
+            <section class="spf25-block">
+              <div class="spf25-block__head">
+                <div class="spf25-aside-mark" aria-hidden="true">
+                  <span class="spf25-aside-mark__code">C</span>
+                </div>
+                <div class="spf25-aside-lead">
+                  <p class="spf25-block__lead">
+                    Descripción del área iluminada: colores y tipo de superficies del local o edificio.
+                  </p>
+                </div>
+              </div>
+              <div class="spf25-table-wrap" *ngIf="filasTipoVisibles.length; else emptyC">
+                <table class="spf25-table">
+                  <thead>
+                    <tr>
+                      <th>Área de trabajo</th>
+                      <th>Tipo de Iluminación</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr *ngFor="let fila of filasTipoVisibles">
+                      <td class="spf25-cell-ro">{{ fila.areaTrabajo }}</td>
+                      <td>
+                        <input class="spf25-field spf25-field--writable" type="text"
+                               [(ngModel)]="fila.tipoIluminacion"
+                               placeholder="Escribe aquí: colores, superficies, tipo de luminaria…">
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <ng-template #emptyC>
+                <div class="spf25-empty">Las filas se generan al seleccionar áreas en el apartado <strong>B</strong>.</div>
+              </ng-template>
+            </section>
+
+            <!-- D) -->
+            <section class="spf25-block">
+              <div class="spf25-block__head">
+                <div class="spf25-aside-mark" aria-hidden="true">
+                  <span class="spf25-aside-mark__code">D</span>
+                </div>
+                <div class="spf25-aside-lead">
+                  <p class="spf25-block__lead">
+                    Descripción de las tareas visuales y de las áreas de trabajo, de acuerdo con la Tabla 1
+                    (Capítulo 7 / NOM-025-STPS-2008).
+                  </p>
+                </div>
+              </div>
+              <div class="spf25-table-wrap" *ngIf="tareasVisuales.length; else emptyD">
+                <table class="spf25-table">
+                  <thead>
+                    <tr>
+                      <th>Área de trabajo</th>
+                      <th>Tarea Visual del Puesto de Trabajo</th>
+                      <th class="spf25-table__num">Lux mín.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr *ngFor="let fila of tareasVisuales">
+                      <td class="spf25-cell-ro">{{ fila.areaTrabajo }}</td>
+                      <td class="spf25-cell-auto">{{ fila.tareaVisual }}</td>
+                      <td class="spf25-cell-lux">
+                        <span class="spf25-lux" *ngIf="fila.luxMinimos != null">{{ fila.luxMinimos }}</span>
+                        <span *ngIf="fila.luxMinimos == null">—</span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <ng-template #emptyD>
+                <div class="spf25-empty">Se completa automáticamente con la Tabla 1 al elegir áreas en <strong>B</strong>.</div>
+              </ng-template>
+            </section>
+
+            <!-- E) -->
+            <section class="spf25-block">
+              <div class="spf25-block__head">
+                <div class="spf25-aside-mark" aria-hidden="true">
+                  <span class="spf25-aside-mark__code">E</span>
+                </div>
+                <div class="spf25-aside-lead">
+                  <p class="spf25-block__lead">
+                    Descripción de los puestos de trabajo que requieren iluminación localizada.
+                  </p>
+                </div>
+              </div>
+              <div class="spf25-table-wrap" *ngIf="filasPuestosVisibles.length; else emptyE">
+                <table class="spf25-table">
+                  <thead>
+                    <tr>
+                      <th>Área de trabajo</th>
+                      <th>Descripción de Puesto de Trabajo</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr *ngFor="let fila of filasPuestosVisibles">
+                      <td class="spf25-cell-ro">{{ fila.areaTrabajo }}</td>
+                      <td>
+                        <input class="spf25-field spf25-field--writable" type="text"
+                               [(ngModel)]="fila.descripcion"
+                               placeholder="Escribe aquí el puesto con iluminación localizada…">
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <ng-template #emptyE>
+                <div class="spf25-empty">Las filas se generan al seleccionar áreas en el apartado <strong>B</strong>.</div>
+              </ng-template>
+            </section>
+
+            <!-- F) -->
+            <section class="spf25-block spf25-block--last">
+              <div class="spf25-block__head">
+                <div class="spf25-aside-mark" aria-hidden="true">
+                  <span class="spf25-aside-mark__code">F</span>
+                </div>
+                <div class="spf25-aside-lead">
+                  <p class="spf25-block__lead">
+                    La información sobre la percepción de las condiciones de iluminación por parte del trabajador al patrón.
+                  </p>
+                </div>
+              </div>
+              <textarea class="spf25-field spf25-field--area spf25-field--writable"
+                        rows="5"
+                        [(ngModel)]="observaciones"
+                        placeholder="Escribe aquí las observaciones o la percepción reportada por el trabajador…"></textarea>
+            </section>
+          </article>
+        </div>
+      </ng-container>
+
+    </div>
+  </div>
+</div>
+
+<!-- Modal nueva medición -->
+<div class="mi-modal" *ngIf="modalNuevaMedicion" role="dialog" aria-modal="true" aria-label="Nueva medición de iluminación">
+  <div class="mi-modal__backdrop" (click)="cerrarModalNuevaMedicion()"></div>
+  <section class="mi-modal__panel">
+    <div class="mi-modal__accent" aria-hidden="true"></div>
+    <div class="mi-modal__icon">
+      <i class="fas fa-lightbulb"></i>
+    </div>
+    <h3 class="mi-modal__title">Nueva medición de iluminación</h3>
+    <p class="mi-modal__desc">
+      Se creará un estudio para
+      <strong>{{ empresaSeleccionada?.nombre_empresa }}</strong>
+      con carpeta Drive del año en curso y el nodo de reconocimiento SP-F-25.
+    </p>
+    <ul class="mi-modal__list">
+      <li><i class="fas fa-folder-plus"></i> Carpeta <code>SPF25_…</code> en Drive</li>
+      <li><i class="fas fa-search"></i> Nodo Reconocimiento listo para editar</li>
+      <li><i class="fas fa-archive"></i> Disponible después en el archivero</li>
+    </ul>
+    <div class="mi-modal__actions">
+      <button type="button" class="mi-modal__btn mi-modal__btn--ghost" (click)="cerrarModalNuevaMedicion()" [disabled]="guardando">
+        Cancelar
+      </button>
+      <button type="button" class="mi-modal__btn mi-modal__btn--primary" (click)="confirmarNuevaMedicion()" [disabled]="guardando">
+        <i class="fas" [ngClass]="guardando ? 'fa-spinner fa-spin' : 'fa-plus'"></i>
+        {{ guardando ? 'Creando…' : 'Crear estudio' }}
+      </button>
+    </div>
+  </section>
+</div>
+
+<!-- Visor integrado de planos -->
+<div class="spf25-visor" *ngIf="visorPlanosAbierto" role="dialog" aria-modal="true" aria-label="Visor de planos">
+  <div class="spf25-visor__backdrop" (click)="cerrarVisorPlanos()"></div>
+  <section class="spf25-visor__panel">
+    <header class="spf25-visor__head">
+      <span class="spf25-visor__icon"><i class="fas fa-image"></i></span>
+      <div class="spf25-visor__titles">
+        <strong>Visor integrado</strong>
+        <small>Plano de instalación · SP-F-25</small>
+      </div>
+      <button type="button" class="spf25-visor__close" (click)="cerrarVisorPlanos()">
+        <i class="fas fa-times"></i>
+        <span>Cerrar</span>
+      </button>
+    </header>
+    <div class="spf25-visor__body">
+      <img *ngIf="planosPreviewUrl" [src]="planosPreviewUrl" alt="Plano de instalación ampliado">
+    </div>
+  </section>
+</div>
+
+<!-- Editor integrado del Word SP-F-25 -->
+<div class="spf25-editor" *ngIf="editorWordAbierto" role="dialog" aria-modal="true" aria-label="Editor integrado SP-F-25">
+  <div class="spf25-editor__backdrop" (click)="cerrarEditorWord()"></div>
+  <section class="spf25-editor__panel">
+    <header class="spf25-editor__head">
+      <div class="spf25-editor__title-wrap">
+        <span class="spf25-editor__icon"><i class="fas fa-file-word"></i></span>
+        <div>
+          <strong>Editor integrado</strong>
+          <small>SP-F-25 · Reconocimiento de condiciones de iluminación</small>
+        </div>
+      </div>
+      <div class="spf25-editor__actions">
+        <a *ngIf="wordUrl" class="spf25-btn spf25-btn--ghost spf25-btn--on-dark" [href]="wordUrl" target="_blank" rel="noopener">
+          <i class="fas fa-external-link-alt"></i> Abrir en pestaña
+        </a>
+        <button type="button" class="spf25-visor__close" (click)="cerrarEditorWord()">
+          <i class="fas fa-times"></i>
+          <span>Cerrar</span>
+        </button>
+      </div>
+    </header>
+    <div class="spf25-editor__body">
+      <div class="spf25-editor__loading" *ngIf="editorWordCargando">
+        <i class="fas fa-spinner fa-spin"></i>
+        <span>Cargando documento…</span>
+      </div>
+      <iframe *ngIf="editorWordUrlSafe"
+              class="spf25-editor__iframe"
+              [src]="editorWordUrlSafe"
+              title="Editor SP-F-25"
+              (load)="onEditorWordCargado()"></iframe>
+    </div>
+  </section>
+</div>
