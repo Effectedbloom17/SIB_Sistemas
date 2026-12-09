@@ -1494,9 +1494,69 @@ function mapearResolutivoAtencion(row, estatus) {
     };
 }
 
+/** Muestra solo para pruebas. Nunca en producción ni si la base conectada es la remota. */
+function muestraPipcLocalActiva() {
+    if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') return false;
+    if (String(process.env.DB_PREFER || '').trim().toLowerCase() === 'remote') return false;
+    if (String(process.env.PIPC_MUESTRA_LOCAL || '1').trim() === '0') return false;
+    try {
+        const destino = require('./dbDestino').getDestino();
+        if (!destino || destino.rol === 'produccion') return false;
+    } catch (_err) {
+        return false;
+    }
+    return true;
+}
+
+function fechaIso(anio, mesIdx, dia) {
+    const mm = String(mesIdx + 1).padStart(2, '0');
+    const dd = String(Math.min(28, dia)).padStart(2, '0');
+    return `${anio}-${mm}-${dd}`;
+}
+
+/** Resolutivos ficticios para ver la gráfica con datos. No se escriben en la base. */
+function registrosPruebaLocal(anio) {
+    const tipos = ['PIPC', 'Factibilidad'];
+    const estatusCiclo = ['Vigentes', 'Próximo a vencer', 'Vencido', 'En tramite'];
+    const porMes = [1, 1, 2, 1, 2, 3, 1, 2, 1, 2, 3, 1];
+    const filas = [];
+    let n = 0;
+    porMes.forEach((cantidad, mesIdx) => {
+        for (let i = 0; i < cantidad; i += 1) {
+            n += 1;
+            const vencimiento = fechaIso(anio, mesIdx, 8 + i * 7);
+            const contacto = toMysqlDate(calcularFechaContacto(vencimiento));
+            const estatus = estatusCiclo[n % estatusCiclo.length];
+            filas.push({
+                resolutivo_id: -1000 - n,
+                item: 9000 + n,
+                empresa_id_biznaga: -1,
+                documento_asignacion_pc_id: null,
+                nombre_empresa: `PIPC prueba local ${String(n).padStart(2, '0')}`,
+                nombre_asignacion: 'Muestra local',
+                tipo_tramite: tipos[n % tipos.length],
+                responsable: 'Prueba local',
+                estatus,
+                responsable_usuario_id: null,
+                fecha_aprobacion: estatus === 'Vigentes' ? fechaIso(anio, mesIdx, 1) : null,
+                fecha_vencimiento: vencimiento,
+                fecha_contacto_empresa: contacto,
+                fecha_ingreso_tramite: estatus === 'En tramite' ? fechaIso(anio, mesIdx, 1) : null,
+                municipio: 'Local',
+                estado: 'Prueba',
+                origen: 'sistema'
+            });
+        }
+    });
+    return filas;
+}
+
 async function obtenerEstadisticasResolutivosPipc(poolSgc, poolPC = null, poolBiznaga = null, anio = null) {
     const anioNum = Number(anio) || new Date().getFullYear();
-    const registros = await obtenerDatosControlResolutivos(poolSgc, poolPC, poolBiznaga);
+    const registrosReales = await obtenerDatosControlResolutivos(poolSgc, poolPC, poolBiznaga);
+    const registros = muestraPipcLocalActiva()
+        ? registrosReales.concat(registrosPruebaLocal(anioNum))
+        : registrosReales;
 
     const distribucionMap = new Map(
         ESTATUS_RESOLUTIVO_ORDEN.map((estatus) => [estatus, 0])
