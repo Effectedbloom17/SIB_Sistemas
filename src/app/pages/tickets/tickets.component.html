@@ -25,7 +25,10 @@
           <div class="tk-kpi-wrap">
             <div class="tk-kpi-bar">
               <ng-container *ngFor="let card of tarjetasFila; trackBy: trackByTarjeta">
-                <div class="tk-kpi" [style.--kpi-accent]="card.color">
+                <div class="tk-kpi" [style.--kpi-accent]="card.color"
+                     [class.tk-kpi--indicador]="card.progreso != null"
+                     [style.--kpi-progress]="card.progreso != null ? card.progreso + '%' : null"
+                     [attr.title]="card.detalle || null">
                   <span class="tk-kpi-icon" [style.background]="card.gradiente" aria-hidden="true">
                     <i class="fas {{ card.icono }}"></i>
                   </span>

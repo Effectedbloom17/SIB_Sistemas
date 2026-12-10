@@ -47,9 +47,20 @@ function snapshotContenido(reconocimiento) {
         tipoIluminacion: reconocimiento.tipoIluminacion || [],
         puestosLocalizada: reconocimiento.puestosLocalizada || [],
         observaciones: reconocimiento.observaciones || '',
-        planosId: reconocimiento.planos?.driveFileId || null,
+        planosLista: (reconocimiento.planosLista || []).map((p) => ({
+            id: p.driveFileId,
+            titulo: String(p.titulo || '').trim()
+        })),
         version: PLANTILLA_CONTENIDO_VERSION
     };
+}
+
+/** Firma de las imágenes del apartado A (compatible con syncs previos de una sola imagen). */
+function firmaImagenes(snap) {
+    const lista = Array.isArray(snap?.planosLista)
+        ? snap.planosLista
+        : (snap?.planosId ? [{ id: snap.planosId, titulo: '' }] : []);
+    return JSON.stringify(lista);
 }
 
 async function asegurarEstructuraDrive(estudio) {
@@ -267,116 +278,170 @@ async function rellenarTablasDocumento(docs, documentId, reconocimiento) {
     }
 }
 
-async function insertarImagenPlanosSiHay(docs, drive, documentId, planos) {
-    if (!planos?.driveFileId) {
+function aplanarTituloImagen(titulo) {
+    return String(titulo || '').replace(/\s+/g, ' ').trim();
+}
+
+/** Ubica el marcador en párrafos del cuerpo (incluye los dentro de tablas). */
+function localizarMarcador(contenido, marker) {
+    let plain = '';
+    const starts = [];
+    const visitar = (elementos) => {
+        for (const el of elementos || []) {
+            if (el.paragraph) {
+                for (const pe of el.paragraph.elements || []) {
+                    if (!pe.textRun?.content) continue;
+                    const start = pe.startIndex ?? 0;
+                    for (let i = 0; i < pe.textRun.content.length; i += 1) {
+                        starts.push(start + i);
+                    }
+                    plain += pe.textRun.content;
+                }
+            } else if (el.table) {
+                for (const row of el.table.tableRows || []) {
+                    for (const cell of row.tableCells || []) {
+                        visitar(cell.content);
+                    }
+                }
+            }
+        }
+    };
+    visitar(contenido);
+    const idx = plain.indexOf(marker);
+    if (idx < 0 || starts[idx] == null) return null;
+    return {
+        startIndex: starts[idx],
+        endIndex: starts[idx + marker.length - 1] + 1
+    };
+}
+
+/**
+ * Apartado A: por cada imagen se inserta su texto (arriba) y luego la imagen.
+ * Reemplaza el placeholder {{img_planos}} de la plantilla.
+ */
+async function insertarImagenesPlanosSiHay(docs, drive, documentId, lista) {
+    const imagenes = Array.isArray(lista) ? lista.filter((p) => p?.driveFileId) : [];
+    const placeholders = ['{{img_planos}}', '{{IMG_PLANOS}}'];
+
+    if (!imagenes.length) {
         await docs.documents.batchUpdate({
             documentId,
             requestBody: {
-                requests: [
-                    crearReplaceRequest('{{img_planos}}', ' '),
-                    crearReplaceRequest('{{IMG_PLANOS}}', ' ')
-                ].filter(Boolean)
+                requests: placeholders.map((p) => crearReplaceRequest(p, ' ')).filter(Boolean)
             }
         }).catch(() => null);
         return;
     }
 
-    const mime = String(planos.mime || '').toLowerCase();
-    const esImagen = mime.startsWith('image/');
-    if (!esImagen) {
-        const texto = planos.nombre
-            ? `[Planos: ${planos.nombre}]`
-            : '[Planos adjuntos en Repositorio]';
-        await docs.documents.batchUpdate({
-            documentId,
-            requestBody: {
-                requests: [
-                    crearReplaceRequest('{{img_planos}}', texto),
-                    crearReplaceRequest('{{IMG_PLANOS}}', texto)
-                ].filter(Boolean)
-            }
-        });
-        return;
-    }
+    const marker = '[[IMG_PLANOS_SPF25]]';
+    const tempIds = [];
+    const items = [];
 
-    let tempPublicId = null;
     try {
-        const publicada = await driveService.resolverUrlFirmaParaSlides(
-            planos.driveFileId,
-            'spf25_planos'
-        );
-        const uri = publicada?.url;
-        tempPublicId = publicada?.tempFileId || null;
-        if (!uri) throw new Error('Sin URI pública de imagen');
+        for (const img of imagenes) {
+            const titulo = aplanarTituloImagen(img.titulo);
+            const esImagen = String(img.mime || '').toLowerCase().startsWith('image/');
+            let uri = null;
+            if (esImagen) {
+                try {
+                    const publicada = await driveService.resolverUrlFirmaParaSlides(
+                        img.driveFileId,
+                        'spf25_planos'
+                    );
+                    uri = publicada?.url || null;
+                    if (publicada?.tempFileId) tempIds.push(publicada.tempFileId);
+                } catch (err) {
+                    console.warn('[SP-F-25] Imagen no publicable:', img.nombre, err.message);
+                }
+            }
+            items.push({
+                titulo,
+                uri,
+                respaldo: img.nombre ? `[Plano: ${img.nombre}]` : '[Plano adjunto en Repositorio]'
+            });
+        }
 
-        const marker = '[[IMG_PLANOS_SPF25]]';
         await docs.documents.batchUpdate({
             documentId,
             requestBody: {
-                requests: [
-                    crearReplaceRequest('{{img_planos}}', marker),
-                    crearReplaceRequest('{{IMG_PLANOS}}', marker)
-                ].filter(Boolean)
+                requests: placeholders.map((p) => crearReplaceRequest(p, marker)).filter(Boolean)
             }
         });
 
         const doc = await docs.documents.get({ documentId });
-        let plain = '';
-        const starts = [];
-        for (const el of doc?.data?.body?.content || []) {
-            if (!el.paragraph) continue;
-            for (const pe of el.paragraph.elements || []) {
-                if (!pe.textRun?.content) continue;
-                const start = pe.startIndex ?? 0;
-                for (let i = 0; i < pe.textRun.content.length; i += 1) {
-                    starts.push(start + i);
+        const rango = localizarMarcador(doc?.data?.body?.content || [], marker);
+        if (!rango) return;
+
+        const construir = (conImagenes) => {
+            const requests = [{
+                deleteContentRange: { range: { startIndex: rango.startIndex, endIndex: rango.endIndex } }
+            }];
+            const negritas = [];
+            let idx = rango.startIndex;
+            for (const it of items) {
+                if (it.titulo) {
+                    requests.push({ insertText: { location: { index: idx }, text: `${it.titulo}\n` } });
+                    negritas.push({ startIndex: idx, endIndex: idx + it.titulo.length });
+                    idx += it.titulo.length + 1;
                 }
-                plain += pe.textRun.content;
-            }
-        }
-        const idx = plain.indexOf(marker);
-        if (idx < 0 || starts[idx] == null) {
-            return;
-        }
-        const startIndex = starts[idx];
-        const endIndex = starts[idx + marker.length - 1] + 1;
-        await docs.documents.batchUpdate({
-            documentId,
-            requestBody: {
-                requests: [
-                    {
-                        deleteContentRange: {
-                            range: { startIndex, endIndex }
-                        }
-                    },
-                    {
+                if (conImagenes && it.uri) {
+                    requests.push({
                         insertInlineImage: {
-                            location: { index: startIndex },
-                            uri,
+                            location: { index: idx },
+                            uri: it.uri,
                             objectSize: {
                                 height: { magnitude: 280, unit: 'PT' },
                                 width: { magnitude: 420, unit: 'PT' }
                             }
                         }
-                    }
-                ]
+                    });
+                    idx += 1;
+                    requests.push({ insertText: { location: { index: idx }, text: '\n' } });
+                    idx += 1;
+                } else {
+                    requests.push({ insertText: { location: { index: idx }, text: `${it.respaldo}\n` } });
+                    idx += it.respaldo.length + 1;
+                }
             }
-        });
+            for (const r of negritas) {
+                requests.push({
+                    updateTextStyle: {
+                        range: r,
+                        textStyle: { bold: true },
+                        fields: 'bold'
+                    }
+                });
+            }
+            return requests;
+        };
+
+        try {
+            await docs.documents.batchUpdate({
+                documentId,
+                requestBody: { requests: construir(true) }
+            });
+        } catch (err) {
+            console.warn('[SP-F-25] No se pudieron insertar las imágenes de planos:', err.message);
+            // El lote es atómico: el marcador sigue en el documento; reintenta solo con texto.
+            await docs.documents.batchUpdate({
+                documentId,
+                requestBody: { requests: construir(false) }
+            });
+        }
     } catch (err) {
-        console.warn('[SP-F-25] No se pudo insertar imagen de planos:', err.message);
-        const texto = planos.nombre ? `[Planos: ${planos.nombre}]` : '[Planos]';
+        console.warn('[SP-F-25] Error en imágenes de planos:', err.message);
         await docs.documents.batchUpdate({
             documentId,
             requestBody: {
                 requests: [
-                    crearReplaceRequest('{{img_planos}}', texto),
-                    crearReplaceRequest('[[IMG_PLANOS_SPF25]]', texto)
+                    crearReplaceRequest(marker, ' '),
+                    ...placeholders.map((p) => crearReplaceRequest(p, ' '))
                 ].filter(Boolean)
             }
         }).catch(() => null);
     } finally {
-        if (tempPublicId) {
-            drive.files.delete({ fileId: tempPublicId }).catch(() => null);
+        for (const id of tempIds) {
+            drive.files.delete({ fileId: id }).catch(() => null);
         }
     }
 }
@@ -513,12 +578,22 @@ async function publicarPdf(repositorioFolderId, pdfBuffer) {
  * Si el contenido no cambió y ya hay Word/PDF vigentes, solo persiste BD.
  */
 async function guardarYSincronizar(pool, medicionId, payload, usuario) {
+    const previoRec = await medicionesService.obtenerReconocimiento(pool, medicionId);
     const reconocimiento = await medicionesService.guardarReconocimiento(
         pool,
         medicionId,
         payload,
         usuario
     );
+    // Imágenes quitadas del apartado A: borrarlas del Repositorio para no dejar basura.
+    const idsVigentes = new Set((reconocimiento.planosLista || []).map((p) => p.driveFileId));
+    for (const previa of previoRec.planosLista || []) {
+        if (previa.driveFileId && !idsVigentes.has(previa.driveFileId)) {
+            driveService.eliminarArchivo(previa.driveFileId).catch((err) => {
+                console.warn('[SP-F-25] No se pudo borrar imagen quitada en Drive:', err.message);
+            });
+        }
+    }
     const estudio = await medicionesService.obtenerEstudio(pool, medicionId);
     const carpetas = await asegurarEstructuraDrive(estudio);
     await medicionesService.actualizarCarpetasDrive(pool, medicionId, carpetas);
@@ -535,10 +610,13 @@ async function guardarYSincronizar(pool, medicionId, payload, usuario) {
         wordId = await buscarWordSistemaEnCarpeta(carpetas.repositorioFolderId);
     }
 
-    const debeRegenerar =
-        !wordId
-        || Number(reconocimiento.plantillaContenidoVersion || 0) < PLANTILLA_CONTENIDO_VERSION
+    const versionObsoleta =
+        Number(reconocimiento.plantillaContenidoVersion || 0) < PLANTILLA_CONTENIDO_VERSION
         || String(reconocimiento.plantillaOrigenDriveId || '') !== TEMPLATE_DRIVE_ID;
+    // El placeholder de imágenes solo existe en una copia nueva de la plantilla.
+    const imagenesCambiaron = !!wordId
+        && firmaImagenes(reconocimiento.plantillaSync) !== firmaImagenes(syncSnap);
+    const debeRegenerar = !wordId || versionObsoleta || imagenesCambiaron;
 
     const contenidoIgual = !!hashPrevio && hashPrevio === claveCache;
     if (!debeRegenerar && contenidoIgual && reconocimiento.pdfDriveFileId) {
@@ -564,7 +642,12 @@ async function guardarYSincronizar(pool, medicionId, payload, usuario) {
     const docs = docsApi();
 
     if (debeRegenerar) {
-        if (wordId) {
+        if (wordId && !versionObsoleta) {
+            // Solo cambiaron las imágenes del apartado A: se rehace el Word sin acumular historial.
+            await driveService.eliminarArchivo(wordId).catch((err) => {
+                console.warn('[SP-F-25] Word previo no eliminado:', err.message);
+            });
+        } else if (wordId) {
             try {
                 const histId = await driveService.obtenerOCrearCarpeta(
                     'Historial de Versiones',
@@ -585,7 +668,7 @@ async function guardarYSincronizar(pool, medicionId, payload, usuario) {
     }
 
     await rellenarTablasDocumento(docs, wordId, reconocimiento);
-    await insertarImagenPlanosSiHay(docs, drive, wordId, reconocimiento.planos);
+    await insertarImagenesPlanosSiHay(docs, drive, wordId, reconocimiento.planosLista);
     await aplicarPlaceholdersSimples(docs, wordId, reconocimiento, {
         syncAnterior: reconocimiento.plantillaSync || null
     });
@@ -643,7 +726,7 @@ async function descargarPdf(pool, medicionId) {
         tipoIluminacion: reconocimiento.tipoIluminacion,
         puestosLocalizada: reconocimiento.puestosLocalizada,
         observaciones: reconocimiento.observaciones,
-        planos: reconocimiento.planos,
+        planosLista: reconocimiento.planosLista,
         completado: reconocimiento.completado
     }, null);
 
@@ -669,33 +752,24 @@ async function subirPlanos(pool, medicionId, file) {
     const carpetas = await asegurarEstructuraDrive(estudio);
     await medicionesService.actualizarCarpetasDrive(pool, medicionId, carpetas);
 
-    const previo = await medicionesService.obtenerReconocimiento(pool, medicionId);
-    const previoId = String(previo?.planos?.driveFileId || '').trim();
-
+    // Cada imagen se suma a la lista del apartado A (no reemplaza a las anteriores).
     const nombre = file.originalname || `planos-spf25-${Date.now()}`;
+    // Nombre único en Drive para que varias imágenes con el mismo nombre no se pisen.
+    const nombreDrive = `SPF25_plano_${Date.now()}_${nombre}`;
     const subido = await driveService.subirArchivoNuevo(
         file.buffer,
-        nombre,
+        nombreDrive,
         file.mimetype || 'application/octet-stream',
         carpetas.repositorioFolderId
     );
     const nuevoId = String(subido?.id || subido?.fileId || '').trim();
 
-    // Evitar basura en Repositorio: borrar la imagen/archivo anterior al reemplazar.
-    if (previoId && nuevoId && previoId !== nuevoId) {
-        try {
-            await driveService.eliminarArchivo(previoId);
-        } catch (err) {
-            console.warn('[SP-F-25] No se pudo borrar planos previos en Drive:', err.message);
-        }
-    }
-
     return {
         driveFileId: nuevoId || null,
         nombre,
         mime: file.mimetype || null,
-        carpetas,
-        reemplazo: !!previoId
+        titulo: '',
+        carpetas
     };
 }
 

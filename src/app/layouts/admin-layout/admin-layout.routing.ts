@@ -78,13 +78,13 @@ export const AdminLayoutRoutes: Routes = [
         path: 'diagramas',
         component: DiagramasComponent,
         canActivate: [RoleGuard],
-        data: { roles: ['administrador', 'instructor', 'coordinador', 'consulta', 'proteccion_civil', 'doctor', 'sgc', 'ambiental', 'innovacion', 'control_documental', 'rrhh', 'mantenimiento', 'iot'] }
+        data: { roles: ['administrador', 'instructor', 'coordinador', 'consulta', 'proteccion_civil', 'doctor', 'sgc', 'ambiental', 'mediciones', 'innovacion', 'control_documental', 'rrhh', 'mantenimiento', 'iot'] }
     },
     {
         path: 'correo',
         component: CorreoComponent,
         canActivate: [RoleGuard],
-        data: { roles: ['administrador', 'instructor', 'coordinador', 'consulta', 'proteccion_civil', 'doctor', 'sgc', 'ambiental', 'innovacion', 'control_documental'] }
+        data: { roles: ['administrador', 'instructor', 'coordinador', 'consulta', 'proteccion_civil', 'doctor', 'sgc', 'ambiental', 'mediciones', 'innovacion', 'control_documental'] }
     },
     {
         path: 'correo-empresa',
@@ -201,7 +201,7 @@ export const AdminLayoutRoutes: Routes = [
         loadChildren: () => import('../../pages/mediciones-ambientales/estudios-iluminacion/estudios-iluminacion.module')
             .then(m => m.EstudiosIluminacionModule),
         canActivate: [RoleGuard],
-        data: { roles: ['administrador', 'ambiental'] }
+        data: { roles: ['administrador', 'ambiental', 'mediciones'] }
     },
 
     // Visible para todos los perfiles autenticados, incluida empresa (consulta de Gestión)

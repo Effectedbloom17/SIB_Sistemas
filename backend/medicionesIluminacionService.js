@@ -125,7 +125,34 @@ async function asegurarTablas(pool) {
                 ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
+    // Migración: lista de imágenes del apartado A (varias imágenes, cada una con texto superior).
+    const [colImg] = await pool.query(
+        `SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'planos_imagenes'`,
+        [TABLA_RECONOCIMIENTO]
+    );
+    if (!Number(colImg?.[0]?.n || 0)) {
+        await pool.query(
+            `ALTER TABLE \`${TABLA_RECONOCIMIENTO}\` ADD COLUMN planos_imagenes JSON NULL AFTER planos_mime`
+        );
+    }
     tablaLista = true;
+}
+
+function normalizarImagenPlano(item) {
+    const driveFileId = String(item?.driveFileId || '').trim();
+    if (!driveFileId) return null;
+    return {
+        driveFileId,
+        nombre: item?.nombre ? String(item.nombre).slice(0, 255) : null,
+        mime: item?.mime ? String(item.mime).slice(0, 120) : null,
+        titulo: String(item?.titulo || '').trim().slice(0, 600)
+    };
+}
+
+function normalizarListaPlanos(lista) {
+    if (!Array.isArray(lista)) return [];
+    return lista.map(normalizarImagenPlano).filter(Boolean);
 }
 
 function nodosEstadoDefault() {
@@ -183,6 +210,7 @@ function mapReconocimiento(row) {
             id: null,
             medicionId: null,
             planos: null,
+            planosLista: [],
             potenciaFilas: [],
             tipoIluminacion: [],
             tareasVisuales: [],
@@ -211,16 +239,25 @@ function mapReconocimiento(row) {
         tareaVisual: catalog.tareaVisualDeArea(f.clave),
         luxMinimos: catalog.obtenerPorClave(f.clave)?.luxMinimos || null
     }));
+    let planosLista;
+    if (row.planos_imagenes != null && row.planos_imagenes !== '') {
+        planosLista = normalizarListaPlanos(safeJsonParse(row.planos_imagenes, []));
+    } else {
+        // Registros anteriores: una sola imagen en las columnas planos_*.
+        planosLista = normalizarListaPlanos(row.planos_drive_file_id
+            ? [{
+                driveFileId: row.planos_drive_file_id,
+                nombre: row.planos_nombre,
+                mime: row.planos_mime,
+                titulo: ''
+            }]
+            : []);
+    }
     return {
         id: row.id,
         medicionId: row.medicion_id,
-        planos: row.planos_drive_file_id
-            ? {
-                driveFileId: row.planos_drive_file_id,
-                nombre: row.planos_nombre || null,
-                mime: row.planos_mime || null
-            }
-            : null,
+        planos: planosLista[0] || null,
+        planosLista,
         potenciaFilas,
         tipoIluminacion,
         tareasVisuales,
@@ -420,24 +457,32 @@ async function guardarReconocimiento(pool, medicionId, payload = {}, usuario = n
         ? !!payload.completado
         : !!actual.completado;
 
-    const planos = payload.planos === null
-        ? { driveFileId: null, nombre: null, mime: null }
-        : {
-            driveFileId: payload.planos?.driveFileId || actual.planos?.driveFileId || null,
-            nombre: payload.planos?.nombre || actual.planos?.nombre || null,
-            mime: payload.planos?.mime || actual.planos?.mime || null
-        };
+    let planosLista;
+    if (Array.isArray(payload.planosLista)) {
+        planosLista = normalizarListaPlanos(payload.planosLista);
+    } else if (payload.planos === null) {
+        planosLista = [];
+    } else if (payload.planos?.driveFileId) {
+        // Compatibilidad con borradores antiguos de una sola imagen.
+        const unica = normalizarImagenPlano(payload.planos);
+        const previa = (actual.planosLista || []).find((p) => p.driveFileId === unica.driveFileId);
+        planosLista = previa ? actual.planosLista : [...(actual.planosLista || []), unica];
+    } else {
+        planosLista = actual.planosLista || [];
+    }
+    const planos = planosLista[0] || { driveFileId: null, nombre: null, mime: null };
 
     await pool.query(
         `INSERT INTO \`${TABLA_RECONOCIMIENTO}\`
-         (medicion_id, planos_drive_file_id, planos_nombre, planos_mime,
+         (medicion_id, planos_drive_file_id, planos_nombre, planos_mime, planos_imagenes,
           potencia_filas, tipo_iluminacion, puestos_localizada, observaciones,
           completado, actualizado_por)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
             planos_drive_file_id = VALUES(planos_drive_file_id),
             planos_nombre = VALUES(planos_nombre),
             planos_mime = VALUES(planos_mime),
+            planos_imagenes = VALUES(planos_imagenes),
             potencia_filas = VALUES(potencia_filas),
             tipo_iluminacion = VALUES(tipo_iluminacion),
             puestos_localizada = VALUES(puestos_localizada),
@@ -449,6 +494,7 @@ async function guardarReconocimiento(pool, medicionId, payload = {}, usuario = n
             planos.driveFileId,
             planos.nombre,
             planos.mime,
+            JSON.stringify(planosLista),
             JSON.stringify(potenciaFilas),
             JSON.stringify(tipoIluminacion),
             JSON.stringify(puestosLocalizada),
@@ -668,6 +714,7 @@ async function persistirMetaWord(pool, medicionId, meta = {}) {
 
 module.exports = {
     asegurarTablas,
+    normalizarListaPlanos,
     listarAreas: catalog.listarAreas,
     listarEmpresasConEstudios,
     listarEstudiosEmpresa,

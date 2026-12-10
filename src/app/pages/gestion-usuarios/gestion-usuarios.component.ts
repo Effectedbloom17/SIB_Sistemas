@@ -576,7 +576,7 @@ export class GestionUsuariosComponent implements OnInit {
 
             // Administrador puede asignar roles operativos (no root)
             if (esAdmin && !esRoot) {
-              return nombreRol === 'instructor' || nombreRol === 'doctor' || nombreRol === 'consulta' || nombreRol === 'solo consulta' || nombreRol === 'proteccion_civil' || nombreRol === 'sgc' || nombreRol === 'ambiental' || nombreRol === 'control_documental' || nombreRol === 'innovacion' || nombreRol === 'rrhh' || nombreRol === 'mantenimiento';
+              return nombreRol === 'instructor' || nombreRol === 'doctor' || nombreRol === 'consulta' || nombreRol === 'solo consulta' || nombreRol === 'proteccion_civil' || nombreRol === 'sgc' || nombreRol === 'ambiental' || nombreRol === 'mediciones' || nombreRol === 'control_documental' || nombreRol === 'innovacion' || nombreRol === 'rrhh' || nombreRol === 'mantenimiento';
             }
 
             // Root puede asignar todo lo que pasó los filtros anteriores
@@ -1906,6 +1906,9 @@ export class GestionUsuariosComponent implements OnInit {
     if (nombre === 'mantenimiento') {
       return 'Mantenimiento';
     }
+    if (nombre === 'mediciones') {
+      return 'Mediciones';
+    }
     if (descripcion) return descripcion;
     return rolNombre || '';
   }
@@ -1923,6 +1926,7 @@ export class GestionUsuariosComponent implements OnInit {
       case 'proteccion_civil': return 'badge-pc';
       case 'sgc': return 'badge-sgc';
       case 'ambiental': return 'badge-ambiental';
+      case 'mediciones': return 'badge-mediciones';
       case 'control_documental': return 'badge-info';
       case 'innovacion': return 'badge-innovacion';
       case 'rrhh': return 'badge-rrhh';
@@ -1944,10 +1948,13 @@ export class GestionUsuariosComponent implements OnInit {
       case 'proteccion_civil': return 'fa-shield-alt';
       case 'sgc': return 'fa-award';
       case 'ambiental': return 'fa-leaf';
+      case 'mediciones': return 'fa-lightbulb';
       case 'control_documental': return 'fa-folder-open';
       case 'innovacion': return 'fa-drafting-compass';
       case 'rrhh': return 'fa-user-tie';
-      case 'mantenimiento': return 'fa-tools';
+      // FA 5.3.1 del proyecto no incluye fa-tools
+      case 'mantenimiento': return 'fa-wrench';
+      case 'iot': return 'fa-microchip';
       default: return 'fa-user-tag';
     }
   }
@@ -1965,10 +1972,12 @@ export class GestionUsuariosComponent implements OnInit {
       case 'proteccion_civil': return 'rol-tag--pc';
       case 'sgc': return 'rol-tag--sgc';
       case 'ambiental': return 'rol-tag--ambiental';
+      case 'mediciones': return 'rol-tag--mediciones';
       case 'control_documental': return 'rol-tag--instructor';
       case 'innovacion': return 'rol-tag--innovacion';
       case 'rrhh': return 'rol-tag--rrhh';
       case 'mantenimiento': return 'rol-tag--mantenimiento';
+      case 'iot': return 'rol-tag--iot';
       default: return 'rol-tag--default';
     }
   }
@@ -2103,9 +2112,11 @@ export class GestionUsuariosComponent implements OnInit {
         .rol-tag--pc .rol-icon-wrap { color: #9a7568; background: rgba(154, 117, 104, 0.12); }
         .rol-tag--sgc .rol-icon-wrap { color: #4f7a74; background: rgba(79, 122, 116, 0.12); }
         .rol-tag--ambiental .rol-icon-wrap { color: #4d7a57; background: rgba(77, 122, 87, 0.12); }
+        .rol-tag--mediciones .rol-icon-wrap { color: #ca8a04; background: rgba(234, 179, 8, 0.16); }
         .rol-tag--innovacion .rol-icon-wrap { color: #6b5b95; background: rgba(107, 91, 149, 0.12); }
         .rol-tag--rrhh .rol-icon-wrap { color: #9d174d; background: rgba(219, 39, 119, 0.12); }
         .rol-tag--mantenimiento .rol-icon-wrap { color: #b45309; background: rgba(245, 158, 11, 0.15); }
+        .rol-tag--iot .rol-icon-wrap { color: #0369a1; background: rgba(14, 165, 233, 0.14); }
         .rol-tag--consulta .rol-icon-wrap { color: #8898aa; background: rgba(136, 152, 170, 0.1); }
         .rol-tag--empresa .rol-icon-wrap { color: #5f8a6e; background: rgba(95, 138, 110, 0.12); }
         .rol-tag--root .rol-icon-wrap { color: #9a6b72; background: rgba(154, 107, 114, 0.12); }
@@ -2985,8 +2996,8 @@ export class GestionUsuariosComponent implements OnInit {
     const rolBadgeColors: Record<string, string> = {
       'root': '#dc3545', 'administrador': '#ffc107', 'instructor': '#17a2b8',
       'doctor': '#6f42c1', 'consulta': '#6c757d', 'solo consulta': '#6c757d', 'empresa': '#28a745',
-      'innovacion': '#7c3aed', 'ambiental': '#15803d', 'sgc': '#0d9488', 'proteccion_civil': '#fb6340',
-      'control_documental': '#17a2b8', 'rrhh': '#db2777', 'mantenimiento': '#d97706'
+      'innovacion': '#7c3aed', 'ambiental': '#15803d', 'mediciones': '#ca8a04', 'sgc': '#0d9488', 'proteccion_civil': '#fb6340',
+      'control_documental': '#17a2b8', 'rrhh': '#db2777', 'mantenimiento': '#d97706', 'iot': '#0284c7'
     };
     const rolColor = rolBadgeColors[rolUsuario] || '#6c757d';
 

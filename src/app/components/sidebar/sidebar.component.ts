@@ -70,10 +70,10 @@ export const ROUTES: RouteInfo[] = [
     { path: '/historial-constancias-dc3', title: 'Constancias/DC-3',  icon:'ni-archive-2', class: '', roles: ['root', 'administrador', 'instructor', 'control_documental'] },
     { path: '/calendario', title: 'Calendario',  icon:'ni-calendar-grid-58', class: '', roles: ['root', 'administrador', 'instructor', 'coordinador', 'consulta', 'proteccion_civil', 'control_documental'] },
     { path: '/quejas-sugerencias', title: 'Opiniones y\nSugerencias',  icon:'ni-chat-round', class: '', roles: ['root', 'administrador', 'empresa'] },
-    { path: '/correo', title: 'Correo',  icon:'ni-email-83', class: '', roles: ['root', 'administrador', 'instructor', 'coordinador', 'consulta', 'proteccion_civil', 'doctor', 'sgc', 'ambiental', 'innovacion', 'control_documental', 'rrhh'] },
+    { path: '/correo', title: 'Correo',  icon:'ni-email-83', class: '', roles: ['root', 'administrador', 'instructor', 'coordinador', 'consulta', 'proteccion_civil', 'doctor', 'sgc', 'ambiental', 'mediciones', 'innovacion', 'control_documental', 'rrhh'] },
     { path: '/correo-empresa', title: 'Correo\nEmpresarial',  icon:'ni-building', class: '', roles: ['root', 'administrador'] },
     { path: '/tickets', title: 'Tickets',  icon:'ni-tag', class: '', roles: ['root'] },
-    { path: '/diagramas', title: 'Diagramas', icon: '', iconFa: 'fa-project-diagram', class: '', roles: ['administrador', 'instructor', 'coordinador', 'consulta', 'proteccion_civil', 'doctor', 'sgc', 'ambiental', 'innovacion', 'control_documental', 'rrhh', 'mantenimiento', 'iot'] },
+    { path: '/diagramas', title: 'Diagramas', icon: '', iconFa: 'fa-project-diagram', class: '', roles: ['administrador', 'instructor', 'coordinador', 'consulta', 'proteccion_civil', 'doctor', 'sgc', 'ambiental', 'mediciones', 'innovacion', 'control_documental', 'rrhh', 'mantenimiento', 'iot'] },
     // Gestión (admin/root) o Directorio de colaboradores (resto internos). Empresa excluida en filterMenuByRole.
     { path: '/gestion-usuarios', title: 'Gestión de\nusuarios',  icon:'ni-circle-08', class: '', bottomSection: true },
     { path: '/aviso-privacidad', title: 'Aviso de\nprivacidad',  icon:'ni-circle-08', class: '', roles: ['empresa'], bottomSection: true },
@@ -107,7 +107,7 @@ export const ROUTES: RouteInfo[] = [
     { path: '/sensores', title: 'Sensores', icon: '', iconFa: 'fa-tint', class: '', roles: ['root'] },
     { path: '/ambiental', title: 'Ambiental', icon: '', iconFa: 'fa-tree', class: '', roles: ['root', 'administrador', 'ambiental'] },
     { path: '/control-tramites', title: 'Control de\nTrámites', icon: '', iconFa: 'fa-clipboard-list', class: '', roles: ['root', 'administrador', 'ambiental'] },
-    { path: '/mediciones-ambientales/estudios-iluminacion', title: 'Estudios de\nIluminación', icon: '', iconFa: 'fa-lightbulb', class: '', roles: ['root', 'administrador', 'ambiental'] },
+    { path: '/mediciones-ambientales/estudios-iluminacion', title: 'Estudios de\nIluminación', icon: '', iconFa: 'fa-lightbulb', class: '', roles: ['root', 'administrador', 'ambiental', 'mediciones'] },
     { path: '/control-oficios', title: 'Control de\nOficios', icon: '', iconFa: 'fa-folder-open', class: '' },
     { path: '/agenda', title: 'Agenda', icon: '', iconFa: 'fa-clipboard-list', class: '', roles: ['root', 'innovacion'] },
     // De momento solo superadministrador (root); reabrir a administrador/innovacion/sgc cuando corresponda
@@ -754,11 +754,13 @@ export class SidebarComponent implements OnInit, OnDestroy {
     if (rol === 'proteccion_civil') return '/proteccion-civil';
     if (rol === 'sgc') return '/sistema-gestion-calidad';
     if (rol === 'ambiental') return '/ambiental';
+    if (rol === 'mediciones') return '/mediciones-ambientales/estudios-iluminacion';
     // Sensorización temporalmente solo root; iot cae al dashboard
     if (rol === 'iot') return '/dashboard';
     if (rol === 'rrhh') return '/recursos-humanos/colaboradores';
     if (rol === 'empresa') return '/curso-activos';
     if (rol === 'control_documental') return '/historial-cursos';
+    if (rol === 'mantenimiento') return '/mantenimiento/programa-infraestructura';
     return '/dashboard';
   }
 

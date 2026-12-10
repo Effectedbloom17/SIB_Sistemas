@@ -5935,9 +5935,11 @@ export class BackendServices {
     subirPlanosReconocimientoIluminacion(estudioId: number, archivo: File): Observable<any> {
         const formData = new FormData();
         formData.append('planos', archivo, archivo.name);
+        // Con eventos para poder mostrar el avance real de la subida.
         return this.httpClient.post(
             `${this.baseUrl}/mediciones-ambientales/iluminacion/estudios/${estudioId}/reconocimiento/planos`,
-            formData
+            formData,
+            { observe: 'events', reportProgress: true }
         );
     }
 

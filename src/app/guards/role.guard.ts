@@ -18,6 +18,7 @@ const SUPERUSER_ROLES = ['root', 'Root', 'ROOT'];
  * - consulta: Solo Consulta
  * - sgc: Sistema de Gestión de Calidad
  * - ambiental: Módulo ambiental
+ * - mediciones: Mediciones Ambientales (Estudios de Iluminación SP-F-25/26)
  * - control_documental: Admin de capacitación / Entrega de Documentos SP-F-03
  * - iot: Sensores IoT (Blynk); de momento solo root (iot pendiente de reabrir)
  * - innovacion: Diseño e Innovación; de momento solo root (pendiente de reabrir)

@@ -468,41 +468,114 @@
                   </p>
                 </div>
               </div>
-              <label class="spf25-dropzone"
-                     [class.is-filled]="!!planos?.nombre"
-                     [class.is-preview]="!!planosPreviewUrl"
-                     [class.is-busy]="subiendoPlanos">
-                <input #planosInput type="file" hidden
-                       accept="image/*,.pdf,.dwg,.dxf,.png,.jpg,.jpeg"
-                       (change)="onSeleccionarPlanos($event)"
-                       [disabled]="subiendoPlanos">
-                <button type="button"
-                        class="spf25-dropzone__preview"
-                        *ngIf="planosPreviewUrl"
-                        (click)="abrirVisorPlanos($event)"
-                        title="Ampliar imagen">
-                  <img [src]="planosPreviewUrl"
-                       alt="Plano de instalación"
-                       (error)="onPlanosPreviewError()">
-                  <span class="spf25-dropzone__zoom"><i class="fas fa-search-plus"></i></span>
-                </button>
-                <div class="spf25-dropzone__icon" *ngIf="!planosPreviewUrl">
-                  <i class="fas" [ngClass]="subiendoPlanos ? 'fa-spinner fa-spin' : (planos?.nombre ? 'fa-file-alt' : 'fa-cloud-upload-alt')"></i>
-                </div>
-                <div class="spf25-dropzone__meta">
-                  <div class="spf25-dropzone__copy">
-                    <strong *ngIf="!planos?.nombre && !subiendoPlanos">Insertar planos de instalación</strong>
-                    <strong *ngIf="subiendoPlanos">Subiendo archivo…</strong>
-                    <strong *ngIf="planos?.nombre && !subiendoPlanos && !planosPreviewUrl">Archivo cargado</strong>
-                    <small *ngIf="planosPreviewUrl">Haz clic en la imagen para ampliarla · usa Cambiar para reemplazarla</small>
-                    <small *ngIf="!planosPreviewUrl">Instalación eléctrica, maquinaria y equipo · imagen o PDF</small>
+              <div class="spf25-planos">
+                <article class="spf25-plano-card"
+                         *ngFor="let img of planosLista; let i = index; trackBy: trackPlano">
+                  <header class="spf25-plano-card__head">
+                    <span class="spf25-plano-card__num">{{ i + 1 }}</span>
+                    <span class="spf25-plano-card__label">Texto que va arriba de la imagen</span>
+                    <button type="button"
+                            class="spf25-plano-card__remove"
+                            (click)="quitarImagenPlano(i, $event)"
+                            title="Quitar esta imagen">
+                      <i class="fas fa-trash-alt"></i>
+                    </button>
+                  </header>
+                  <textarea class="spf25-plano-card__texto"
+                            rows="2"
+                            maxlength="600"
+                            [name]="'plano-titulo-' + i"
+                            [(ngModel)]="img.titulo"
+                            (ngModelChange)="programarBorradorLocal()"
+                            placeholder="Ej. Plano de distribución de luminarias, planta baja"></textarea>
+                  <button type="button"
+                          class="spf25-dropzone__preview spf25-plano-card__preview"
+                          *ngIf="img.previewUrl"
+                          (click)="abrirVisorPlanos(img, $event)"
+                          title="Ampliar imagen">
+                    <img [src]="img.previewUrl"
+                         [alt]="img.titulo || img.nombre || 'Imagen del apartado A'"
+                         (error)="onPlanosPreviewError(img)">
+                    <span class="spf25-dropzone__zoom"><i class="fas fa-search-plus"></i></span>
+                  </button>
+                  <div class="spf25-plano-card__archivo" *ngIf="!img.previewUrl">
+                    <i class="fas" [ngClass]="esImagenPlano(img) ? 'fa-image' : 'fa-file-alt'"></i>
+                    <span>{{ img.nombre || 'Archivo cargado' }}</span>
+                    <small *ngIf="esImagenPlano(img) && img.previewEstado === 'error'">No se pudo cargar la vista previa</small>
+                    <button type="button"
+                            class="spf25-plano-card__retry"
+                            *ngIf="esImagenPlano(img) && img.previewEstado === 'error'"
+                            (click)="reintentarPreviewPlano(img, $event)">
+                      <i class="fas fa-redo"></i> Reintentar
+                    </button>
                   </div>
-                  <span class="spf25-dropzone__cta"
-                        (click)="planosPreviewUrl ? dispararSeleccionPlanos($event) : null">
-                    {{ planos?.nombre ? 'Cambiar' : 'Elegir archivo' }}
-                  </span>
+                </article>
+
+                <!-- Estado de la subida: qué está haciendo el sistema -->
+                <div class="spf25-upload"
+                     *ngIf="planosProgreso as prog"
+                     [class.is-error]="prog.fase === 'error'"
+                     [class.is-done]="prog.fase === 'listo'"
+                     role="status" aria-live="polite">
+                  <div class="spf25-upload__head">
+                    <span class="spf25-upload__ico">
+                      <i class="fas" [ngClass]="prog.fase === 'error' ? 'fa-exclamation-triangle' : (prog.fase === 'listo' ? 'fa-check' : 'fa-spinner fa-spin')"></i>
+                    </span>
+                    <div class="spf25-upload__titles">
+                      <strong>
+                        {{ prog.fase === 'error' ? 'No se pudo completar la subida' : 'Subiendo imagen ' + prog.actual + ' de ' + prog.total }}
+                      </strong>
+                      <small class="spf25-upload__file">{{ prog.nombre }}</small>
+                    </div>
+                    <button type="button" class="spf25-upload__close"
+                            *ngIf="!subiendoPlanos"
+                            (click)="cerrarProgresoPlanos()" title="Cerrar">
+                      <i class="fas fa-times"></i>
+                    </button>
+                  </div>
+                  <div class="spf25-upload__track" *ngIf="prog.fase !== 'error'">
+                    <div class="spf25-upload__bar"
+                         [class.is-indeterminate]="prog.fase === 'drive' || prog.fase === 'leyendo' || prog.fase === 'preview'"
+                         [style.width.%]="prog.fase === 'listo' ? 100 : (prog.fase === 'subiendo' ? prog.pct : 100)"></div>
+                  </div>
+                  <p class="spf25-upload__msg" *ngIf="prog.fase !== 'error'">{{ mensajeSubidaPlano }}</p>
+                  <ol class="spf25-upload__steps" *ngIf="prog.fase !== 'error'">
+                    <li *ngFor="let f of fasesSubidaPlano; let fi = index"
+                        [class.is-done]="fi < indiceFaseSubida(prog.fase) || prog.fase === 'listo'"
+                        [class.is-active]="fi === indiceFaseSubida(prog.fase) && prog.fase !== 'listo'">
+                      <span><i class="fas" [ngClass]="f.icono"></i></span>
+                      <em>{{ f.etiqueta }}</em>
+                    </li>
+                  </ol>
+                  <ul class="spf25-upload__errors" *ngIf="prog.errores.length">
+                    <li *ngFor="let e of prog.errores">
+                      <i class="fas fa-times-circle"></i>
+                      <span><b>{{ e.nombre }}</b> · {{ e.mensaje }}</span>
+                    </li>
+                  </ul>
                 </div>
-              </label>
+
+                <label class="spf25-dropzone"
+                       [class.is-filled]="planosLista.length > 0"
+                       [class.is-busy]="subiendoPlanos">
+                  <input #planosInput type="file" hidden multiple
+                         accept="image/*,.pdf,.dwg,.dxf,.png,.jpg,.jpeg"
+                         (change)="onSeleccionarPlanos($event)"
+                         [disabled]="subiendoPlanos">
+                  <div class="spf25-dropzone__icon">
+                    <i class="fas" [ngClass]="subiendoPlanos ? 'fa-spinner fa-spin' : (planosLista.length ? 'fa-plus' : 'fa-cloud-upload-alt')"></i>
+                  </div>
+                  <div class="spf25-dropzone__meta">
+                    <div class="spf25-dropzone__copy">
+                      <strong *ngIf="subiendoPlanos">Subiendo archivo…</strong>
+                      <strong *ngIf="!subiendoPlanos && !planosLista.length">Insertar planos de instalación</strong>
+                      <strong *ngIf="!subiendoPlanos && planosLista.length">Agregar otra imagen</strong>
+                      <small>Puedes agregar varias · cada una lleva su texto arriba, también en el Word</small>
+                    </div>
+                    <span class="spf25-dropzone__cta">{{ planosLista.length ? 'Agregar' : 'Elegir archivo' }}</span>
+                  </div>
+                </label>
+              </div>
             </section>
 
             <!-- B) -->
@@ -1184,7 +1257,7 @@
       <span class="spf25-visor__icon"><i class="fas fa-image"></i></span>
       <div class="spf25-visor__titles">
         <strong>Visor integrado</strong>
-        <small>Plano de instalación · SP-F-25</small>
+        <small>{{ visorPlanoTitulo || 'Plano de instalación' }} · SP-F-25</small>
       </div>
       <button type="button" class="spf25-visor__close" (click)="cerrarVisorPlanos()">
         <i class="fas fa-times"></i>
@@ -1192,7 +1265,7 @@
       </button>
     </header>
     <div class="spf25-visor__body">
-      <img *ngIf="planosPreviewUrl" [src]="planosPreviewUrl" alt="Plano de instalación ampliado">
+      <img *ngIf="visorPlanoUrl" [src]="visorPlanoUrl" alt="Plano de instalación ampliado">
     </div>
   </section>
 </div>

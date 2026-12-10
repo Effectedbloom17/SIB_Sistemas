@@ -1,4 +1,5 @@
 import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { HttpEventType } from '@angular/common/http';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { BackendServices } from 'src/app/services/backend.services';
 import Swal from 'sweetalert2';
@@ -32,6 +33,30 @@ interface FilaPuesto {
   descripcion: string;
 }
 
+/** Imagen del apartado A (con texto que se imprime arriba de ella en el Word). */
+interface ImagenPlano {
+  driveFileId: string;
+  nombre?: string | null;
+  mime?: string | null;
+  titulo: string;
+  /** Solo en pantalla: vista previa (data URL local o miniatura de Drive). */
+  previewUrl?: string | null;
+  /** Solo en pantalla: 'error' cuando no se pudo cargar la vista previa. */
+  previewEstado?: 'ok' | 'error';
+}
+
+type FaseSubidaPlano = 'leyendo' | 'subiendo' | 'drive' | 'preview' | 'listo' | 'error';
+
+interface ProgresoSubidaPlano {
+  actual: number;
+  total: number;
+  nombre: string;
+  fase: FaseSubidaPlano;
+  /** Avance del envío al servidor (0-100). */
+  pct: number;
+  errores: { nombre: string; mensaje: string }[];
+}
+
 interface FilaMedicion {
   orden: number;
   clave: string;
@@ -58,6 +83,7 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
   cargando = false;
   guardando = false;
   subiendoPlanos = false;
+  planosProgreso: ProgresoSubidaPlano | null = null;
 
   empresas: any[] = [];
   empresasFiltradas: any[] = [];
@@ -79,9 +105,7 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
   tipoIluminacion: FilaTipo[] = [];
   puestosLocalizada: FilaPuesto[] = [];
   observaciones = '';
-  planos: { driveFileId?: string; nombre?: string; mime?: string } | null = null;
-  planosPreviewUrl: string | null = null;
-  planosEsImagen = false;
+  planosLista: ImagenPlano[] = [];
   areaMenuAbierto: number | null = null;
   wordUrl: string | null = null;
   sheetUrl: string | null = null;
@@ -116,8 +140,9 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
 
   private logoErrorIds = new Set<number>();
   logoBiznagaOk = true;
-  private planosBlobUrl: string | null = null;
   visorPlanosAbierto = false;
+  visorPlanoUrl: string | null = null;
+  visorPlanoTitulo = '';
   editorWordAbierto = false;
   editorWordUrlSafe: SafeResourceUrl | null = null;
   editorWordCargando = false;
@@ -153,7 +178,6 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
     this.persistirBorradorMedicion(true);
     this.limpiarTimerBorrador();
     this.detenerProgresoGuardado();
-    this.limpiarPreviewLocal();
     this.cerrarVisorPlanos();
     this.cerrarEditorWord();
     this.cerrarEditorSheet();
@@ -307,20 +331,27 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
     }
   }
 
-  onPlanosPreviewError(): void {
-    this.planosPreviewUrl = null;
+  trackPlano(_i: number, img: ImagenPlano): string {
+    return img.driveFileId;
   }
 
-  abrirVisorPlanos(event?: Event): void {
+  esImagenPlano(img: ImagenPlano): boolean {
+    return this.esMimeImagen(img?.mime, img?.nombre);
+  }
+
+  abrirVisorPlanos(img: ImagenPlano, event?: Event): void {
     event?.preventDefault();
     event?.stopPropagation();
-    if (!this.planosPreviewUrl) return;
+    if (!img?.previewUrl) return;
+    this.visorPlanoUrl = img.previewUrl;
+    this.visorPlanoTitulo = img.titulo || img.nombre || '';
     this.visorPlanosAbierto = true;
     document.body.classList.add('visor-fullscreen-open');
   }
 
   cerrarVisorPlanos(): void {
     this.visorPlanosAbierto = false;
+    this.visorPlanoUrl = null;
     document.body.classList.remove('visor-fullscreen-open');
   }
 
@@ -365,6 +396,15 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
     event?.preventDefault();
     event?.stopPropagation();
     this.planosInput?.nativeElement?.click();
+  }
+
+  quitarImagenPlano(idx: number, event?: Event): void {
+    event?.preventDefault();
+    event?.stopPropagation();
+    const img = this.planosLista[idx];
+    if (!img) return;
+    this.planosLista.splice(idx, 1);
+    this.programarBorradorLocal();
   }
 
   abrirEmpresa(empresa: any): void {
@@ -472,10 +512,8 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
     this.tipoIluminacion = [];
     this.puestosLocalizada = [];
     this.observaciones = '';
-    this.planos = null;
-    this.limpiarPreviewLocal();
-    this.planosPreviewUrl = null;
-    this.planosEsImagen = false;
+    this.planosLista = [];
+    this.planosProgreso = null;
     this.areaMenuAbierto = null;
     this.wordUrl = null;
     this.sheetUrl = null;
@@ -598,11 +636,20 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
           tipoIluminacion: this.tipoIluminacion.map((f) => ({ ...f })),
           puestosLocalizada: this.puestosLocalizada.map((f) => ({ ...f })),
           observaciones: this.observaciones,
-          planos: this.planos ? { ...this.planos } : null,
+          planosLista: this.planosLista.map((p) => ({ ...p })),
           wordSistemaUrl: this.wordUrl,
           completado: this.completado
         };
         const draftRec = this.leerBorradorLocal();
+        // Textos de imágenes escritos pero aún sin guardar: no se pierden al recargar.
+        if (draftRec && Array.isArray(draftRec.planosLista)) {
+          for (const img of this.planosLista) {
+            const delBorrador = draftRec.planosLista.find((p: any) => p?.driveFileId === img.driveFileId);
+            if (delBorrador && String(delBorrador.titulo || '').trim() && !img.titulo) {
+              img.titulo = String(delBorrador.titulo);
+            }
+          }
+        }
         const hayDraft = !!(draftRec && (
           (draftRec.potenciaFilas || []).some((f: any) => f?.clave)
           || !!String(draftRec.observaciones || '').trim()
@@ -636,8 +683,7 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
     }));
     this.sincronizarFilasDerivadas(rec);
     this.observaciones = rec?.observaciones || '';
-    this.planos = rec?.planos || null;
-    this.aplicarPreviewPlanos(this.planos);
+    this.aplicarListaPlanos(rec);
     this.wordUrl = rec?.wordSistemaUrl || this.wordUrl;
     this.completado = !!rec?.completado;
   }
@@ -759,12 +805,12 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
         tipoIluminacion: this.tipoIluminacion,
         puestosLocalizada: this.puestosLocalizada,
         observaciones: this.observaciones,
-        planos: this.planos,
+        planosLista: this.planosLista.map((p) => this.imagenPlanoPersistible(p)),
         wordUrl: this.wordUrl,
         completado: this.completado
       };
       const serial = JSON.stringify(payload);
-      if (!forzar && !this.potenciaFilas.some((f) => f.clave) && !this.observaciones?.trim() && !this.planos) {
+      if (!forzar && !this.potenciaFilas.some((f) => f.clave) && !this.observaciones?.trim() && !this.planosLista.length) {
         return;
       }
       localStorage.setItem(key, serial);
@@ -809,10 +855,24 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
       this.borradorLocalActivo = false;
       return false;
     }
-    const planosPrevios = this.planos;
+    // Las imágenes ya subidas viven en el servidor; el borrador aporta sus textos y las que se quitaron.
+    let planosVigentes: any[] = draft.planosLista || [];
+    if (this.planosLista.length && Array.isArray(draft.planosLista)) {
+      const delBorrador = new Map<string, any>(
+        draft.planosLista.map((p: any) => [String(p?.driveFileId || ''), p])
+      );
+      planosVigentes = this.planosLista
+        .filter((p) => delBorrador.has(p.driveFileId))
+        .map((p) => ({
+          ...this.imagenPlanoPersistible(p),
+          titulo: String(delBorrador.get(p.driveFileId)?.titulo ?? p.titulo ?? '')
+        }));
+    } else if (this.planosLista.length) {
+      planosVigentes = this.planosLista.map((p) => this.imagenPlanoPersistible(p));
+    }
     this.aplicarDatosReconocimiento({
       ...draft,
-      planos: draft.planos?.driveFileId ? draft.planos : (planosPrevios || draft.planos),
+      planosLista: planosVigentes,
       wordSistemaUrl: draft.wordUrl || this.wordUrl
     });
     this.borradorLocalActivo = true;
@@ -899,38 +959,50 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
     }
   }
 
-  private limpiarPreviewLocal(): void {
-    if (this.planosBlobUrl) {
-      URL.revokeObjectURL(this.planosBlobUrl);
-      this.planosBlobUrl = null;
-    }
-  }
-
   private esMimeImagen(mime?: string | null, nombre?: string | null): boolean {
     if (mime && String(mime).toLowerCase().startsWith('image/')) return true;
     return /\.(png|jpe?g|gif|webp|bmp)$/i.test(String(nombre || ''));
   }
 
-  private aplicarPreviewPlanos(
-    planos: { driveFileId?: string; nombre?: string; mime?: string } | null,
-    localUrl?: string | null
-  ): void {
-    this.planosEsImagen = this.esMimeImagen(planos?.mime, planos?.nombre);
-    if (localUrl && this.planosEsImagen) {
-      if (this.planosBlobUrl && this.planosBlobUrl !== localUrl) {
-        this.limpiarPreviewLocal();
-      }
-      this.planosBlobUrl = localUrl;
-      this.planosPreviewUrl = localUrl;
-      return;
-    }
-    this.limpiarPreviewLocal();
-    if (this.planosEsImagen && planos?.driveFileId) {
-      this.planosPreviewUrl = this.backend.resolverUrlDrivePreview(planos.driveFileId)
-        || this.backend.obtenerUrlDrivePreview(planos.driveFileId);
-      return;
-    }
-    this.planosPreviewUrl = null;
+  private urlPreviewPlano(img: { driveFileId?: string | null; nombre?: string | null; mime?: string | null }): string | null {
+    if (!img?.driveFileId || !this.esMimeImagen(img.mime, img.nombre)) return null;
+    return this.backend.resolverUrlDrivePreview(img.driveFileId)
+      || this.backend.obtenerUrlDrivePreview(img.driveFileId);
+  }
+
+  /** Solo los campos que se guardan en BD (sin la URL de vista previa). */
+  private imagenPlanoPersistible(p: ImagenPlano): ImagenPlano {
+    return {
+      driveFileId: p.driveFileId,
+      nombre: p.nombre ?? null,
+      mime: p.mime ?? null,
+      titulo: p.titulo || ''
+    };
+  }
+
+  /** Reemplaza la lista de imágenes del apartado A con la que viene del servidor/borrador. */
+  private aplicarListaPlanos(rec: any): void {
+    const fuente: any[] = Array.isArray(rec?.planosLista)
+      ? rec.planosLista
+      : (rec?.planos?.driveFileId ? [rec.planos] : []);
+    // Conserva las vistas previas locales (data URL) de las imágenes que siguen en la lista.
+    const previosLocales = new Map<string, string | null | undefined>(
+      this.planosLista.map((p) => [p.driveFileId, p.previewUrl])
+    );
+    const lista: ImagenPlano[] = fuente
+      .filter((p) => p?.driveFileId)
+      .map((p) => {
+        const local = previosLocales.get(p.driveFileId);
+        return {
+          driveFileId: p.driveFileId,
+          nombre: p.nombre ?? null,
+          mime: p.mime ?? null,
+          titulo: String(p.titulo || ''),
+          previewUrl: local && local.startsWith('data:') ? local : this.urlPreviewPlano(p),
+          previewEstado: 'ok' as const
+        };
+      });
+    this.planosLista = lista;
   }
 
   seleccionarNodo(id: string): void {
@@ -974,41 +1046,165 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
 
   onSeleccionarPlanos(ev: Event): void {
     const input = ev.target as HTMLInputElement;
-    const file = input.files?.[0];
+    const archivos = Array.from(input.files || []);
     input.value = '';
-    if (!file || !this.estudioSeleccionado?.id) return;
-
-    const localPreview = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
-    if (localPreview) {
-      this.aplicarPreviewPlanos(
-        { nombre: file.name, mime: file.type },
-        localPreview
-      );
-    }
+    if (!archivos.length || !this.estudioSeleccionado?.id) return;
 
     this.subiendoPlanos = true;
+    this.planosProgreso = {
+      actual: 1,
+      total: archivos.length,
+      nombre: archivos[0].name,
+      fase: 'leyendo',
+      pct: 0,
+      errores: []
+    };
+    this.subirArchivosPlanos(archivos, 0, 0);
+  }
+
+  readonly fasesSubidaPlano: { id: FaseSubidaPlano; etiqueta: string; icono: string }[] = [
+    { id: 'leyendo', etiqueta: 'Leer', icono: 'fa-file-image' },
+    { id: 'subiendo', etiqueta: 'Enviar', icono: 'fa-cloud-upload-alt' },
+    { id: 'drive', etiqueta: 'Drive', icono: 'fa-hdd' },
+    { id: 'preview', etiqueta: 'Vista previa', icono: 'fa-eye' },
+    { id: 'listo', etiqueta: 'Listo', icono: 'fa-check' }
+  ];
+
+  indiceFaseSubida(fase: FaseSubidaPlano): number {
+    return this.fasesSubidaPlano.findIndex((f) => f.id === fase);
+  }
+
+  get mensajeSubidaPlano(): string {
+    const p = this.planosProgreso;
+    if (!p) return '';
+    switch (p.fase) {
+      case 'leyendo': return 'Leyendo el archivo seleccionado…';
+      case 'subiendo': return `Enviando al servidor… ${p.pct}%`;
+      case 'drive': return 'Guardando en Drive (carpeta Repositorio) y registrando en la base de datos…';
+      case 'preview': return 'Preparando la vista previa…';
+      default: return 'Imagen agregada. Escribe el texto que irá arriba de ella.';
+    }
+  }
+
+  private actualizarProgresoPlano(cambios: Partial<ProgresoSubidaPlano>): void {
+    if (this.planosProgreso) {
+      this.planosProgreso = { ...this.planosProgreso, ...cambios };
+    }
+  }
+
+  private leerArchivoComoDataUrl(file: File): Promise<string | null> {
+    return new Promise((resolve) => {
+      if (!file.type.startsWith('image/')) {
+        resolve(null);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  private finalizarSubidaPlanos(subidos: number): void {
+    const errores = this.planosProgreso?.errores || [];
+    this.subiendoPlanos = false;
+    if (subidos > 0) {
+      this.programarBorradorLocal();
+    }
+    if (!errores.length) {
+      setTimeout(() => {
+        if (!this.subiendoPlanos) this.planosProgreso = null;
+      }, subidos > 0 ? 2200 : 0);
+      return;
+    }
+    // Con errores el panel se queda visible para que el usuario vea qué falló.
+    this.actualizarProgresoPlano({ fase: 'error' });
+  }
+
+  cerrarProgresoPlanos(): void {
+    if (this.subiendoPlanos) return;
+    this.planosProgreso = null;
+  }
+
+  /** Sube los archivos en orden; cada uno se suma a la lista con su propio texto superior. */
+  private async subirArchivosPlanos(archivos: File[], idx: number, subidos: number): Promise<void> {
+    if (idx >= archivos.length) {
+      this.finalizarSubidaPlanos(subidos);
+      return;
+    }
+    const file = archivos[idx];
+    this.actualizarProgresoPlano({
+      actual: idx + 1,
+      nombre: file.name,
+      fase: 'leyendo',
+      pct: 0
+    });
+
+    // La vista previa local se arma antes de subir, con data URL (Angular bloquea blob: en <img>).
+    const previewLocal = await this.leerArchivoComoDataUrl(file);
+    this.actualizarProgresoPlano({ fase: 'subiendo', pct: 0 });
+
     this.backend.subirPlanosReconocimientoIluminacion(this.estudioSeleccionado.id, file).subscribe({
-      next: (res) => {
-        this.subiendoPlanos = false;
-        this.planos = res?.planos || null;
-        this.aplicarPreviewPlanos(this.planos, localPreview);
-        this.programarBorradorLocal();
-        Swal.fire({
-          icon: 'success',
-          title: 'Planos cargados',
-          timer: 1400,
-          showConfirmButton: false
+      next: (ev: any) => {
+        if (ev?.type === HttpEventType.UploadProgress) {
+          const total = ev.total || file.size || 1;
+          const pct = Math.min(100, Math.round((ev.loaded / total) * 100));
+          this.actualizarProgresoPlano({ pct, fase: pct >= 100 ? 'drive' : 'subiendo' });
+          return;
+        }
+        if (ev?.type !== HttpEventType.Response) return;
+
+        const img = ev.body?.imagen;
+        if (!img?.driveFileId) {
+          this.registrarErrorSubidaPlano(file.name, 'El servidor no devolvió la imagen guardada.');
+          this.subirArchivosPlanos(archivos, idx + 1, subidos);
+          return;
+        }
+        this.actualizarProgresoPlano({ fase: 'preview', pct: 100 });
+        this.planosLista.push({
+          driveFileId: img.driveFileId,
+          nombre: img.nombre ?? file.name,
+          mime: img.mime ?? file.type,
+          titulo: '',
+          previewUrl: previewLocal || this.urlPreviewPlano(img),
+          previewEstado: 'ok'
         });
+        this.actualizarProgresoPlano({ fase: 'listo' });
+        // Breve pausa para que se vea el paso "Listo" antes de pasar a la siguiente.
+        setTimeout(() => this.subirArchivosPlanos(archivos, idx + 1, subidos + 1), archivos.length > 1 ? 350 : 0);
       },
       error: (err) => {
-        this.subiendoPlanos = false;
-        if (!this.planos?.driveFileId) {
-          this.aplicarPreviewPlanos(null);
-        }
-        this.programarBorradorLocal();
-        Swal.fire('Error', err?.error?.message || 'No se pudieron subir los planos', 'error');
+        const msg = err?.error?.message
+          || (err?.status === 0 ? 'No hay conexión con el servidor.' : `Error ${err?.status || ''} al subir.`);
+        this.registrarErrorSubidaPlano(file.name, msg);
+        this.subirArchivosPlanos(archivos, idx + 1, subidos);
       }
     });
+  }
+
+  private registrarErrorSubidaPlano(nombre: string, mensaje: string): void {
+    const errores = [...(this.planosProgreso?.errores || []), { nombre, mensaje }];
+    this.actualizarProgresoPlano({ errores });
+  }
+
+  /** La vista previa falló: primero se intenta con Drive; si también falla, se ofrece reintentar. */
+  onPlanosPreviewError(img: ImagenPlano): void {
+    const driveUrl = this.urlPreviewPlano(img);
+    if (img.previewUrl && img.previewUrl.startsWith('data:') && driveUrl) {
+      img.previewUrl = driveUrl;
+      return;
+    }
+    img.previewUrl = null;
+    img.previewEstado = 'error';
+  }
+
+  reintentarPreviewPlano(img: ImagenPlano, event?: Event): void {
+    event?.preventDefault();
+    event?.stopPropagation();
+    const base = this.urlPreviewPlano(img);
+    if (!base) return;
+    img.previewEstado = 'ok';
+    img.previewUrl = `${base}${base.includes('?') ? '&' : '?'}r=${Date.now()}`;
   }
 
   payloadReconocimiento(marcarCompleto = false) {
@@ -1032,7 +1228,7 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
         descripcion: f.descripcion
       })),
       observaciones: this.observaciones,
-      planos: this.planos,
+      planosLista: this.planosLista.map((p) => this.imagenPlanoPersistible(p)),
       completado: marcarCompleto || this.completado
     };
   }
@@ -1057,7 +1253,7 @@ export class EstudiosIluminacionComponent implements OnInit, OnDestroy {
         const rec = res?.reconocimiento || {};
         this.completado = !!rec.completado;
         this.wordUrl = rec.wordSistemaUrl || res?.wordUrl || this.wordUrl;
-        this.planos = rec.planos || this.planos;
+        if (Array.isArray(rec.planosLista)) this.aplicarListaPlanos(rec);
         this.limpiarBorradorLocal();
         this.cerrarProgresoGuardado(true, marcarCompleto ? 'Nodo completado' : 'Guardado');
         if (marcarCompleto) {

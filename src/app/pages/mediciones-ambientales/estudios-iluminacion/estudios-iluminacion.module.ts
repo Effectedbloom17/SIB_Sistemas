@@ -10,7 +10,7 @@ const routes: Routes = [
     path: '',
     component: EstudiosIluminacionComponent,
     canActivate: [RoleGuard],
-    data: { roles: ['administrador', 'ambiental'] }
+    data: { roles: ['administrador', 'ambiental', 'mediciones'] }
   }
 ];
 

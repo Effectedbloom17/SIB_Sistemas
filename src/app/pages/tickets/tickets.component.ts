@@ -281,8 +281,58 @@ export class TicketsComponent implements OnInit, OnDestroy {
     ];
   }
 
-  get tarjetasFila(): Array<{ titulo: string; valor: number; subtitulo: string; icono: string; color: string; gradiente: string }> {
-    return [...this.tarjetasResumen, ...this.tarjetasCarrusel, ...this.tarjetasCumplimiento];
+  /**
+   * Mes que usa el indicador mensual: el elegido en el filtro de mes (si hay),
+   * si no el mes actual; y si el mes actual no tiene tickets en la vista, el más reciente.
+   */
+  private get mesIndicador(): { anio: number; mes: number } {
+    const lista = this.ticketsFiltrados;
+    if (this.vistaPeriodo === 'mes' && this.periodoActivo) {
+      const [anio, mes] = this.periodoActivo.split('-').map(Number);
+      return { anio, mes };
+    }
+    const hoy = new Date();
+    const actual = { anio: hoy.getFullYear(), mes: hoy.getMonth() };
+    const enMes = (t: TicketItem, m: { anio: number; mes: number }) => {
+      const f = new Date(t.created_at);
+      return !Number.isNaN(f.getTime()) && f.getFullYear() === m.anio && f.getMonth() === m.mes;
+    };
+    if (lista.some((t) => enMes(t, actual)) || !lista.length) return actual;
+    let reciente = 0;
+    for (const t of lista) {
+      const tiempo = new Date(t.created_at).getTime();
+      if (!Number.isNaN(tiempo) && tiempo > reciente) reciente = tiempo;
+    }
+    if (!reciente) return actual;
+    const f = new Date(reciente);
+    return { anio: f.getFullYear(), mes: f.getMonth() };
+  }
+
+  /** Indicador: tickets resueltos / total de tickets del mes (por fecha de creación). */
+  get tarjetaResueltosMes(): { titulo: string; valor: string; subtitulo: string; icono: string; color: string; gradiente: string; detalle: string; progreso: number } {
+    const { anio, mes } = this.mesIndicador;
+    const delMes = this.ticketsFiltrados.filter((t) => {
+      const f = new Date(t.created_at);
+      return !Number.isNaN(f.getTime()) && f.getFullYear() === anio && f.getMonth() === mes;
+    });
+    const resueltos = delMes.filter((t) => t.estado === 'cerrado').length;
+    const pct = delMes.length ? Math.round((resueltos / delMes.length) * 100) : 0;
+    const texto = new Date(anio, mes, 1).toLocaleDateString('es-MX', { month: 'short', year: 'numeric' }).replace('.', '');
+    const periodo = texto.charAt(0).toUpperCase() + texto.slice(1);
+    return {
+      titulo: 'Resolución mensual',
+      valor: `${pct}%`,
+      subtitulo: `${resueltos} de ${delMes.length} · ${periodo}`,
+      icono: 'fa-clipboard-check',
+      color: '#7048e8',
+      gradiente: 'linear-gradient(135deg, #5f3dc4 0%, #a78bfa 100%)',
+      detalle: `Tickets resueltos / Total de tickets del mes (${periodo}): ${resueltos} de ${delMes.length}`,
+      progreso: pct
+    };
+  }
+
+  get tarjetasFila(): Array<{ titulo: string; valor: number | string; subtitulo: string; icono: string; color: string; gradiente: string; detalle?: string; progreso?: number }> {
+    return [...this.tarjetasResumen, ...this.tarjetasCarrusel, ...this.tarjetasCumplimiento, this.tarjetaResueltosMes];
   }
 
   get leyendaTipo(): Array<{ label: string; total: number; pct: number; tono: string; detalle: string }> {
@@ -1266,7 +1316,7 @@ export class TicketsComponent implements OnInit, OnDestroy {
       'Control de Proyectos': 'fa-project-diagram',
       'Control de Oficios': 'fa-folder-open',
       'Diseño e Innovación': 'fa-drafting-compass',
-      'Mantenimiento': 'fa-tools',
+      'Mantenimiento': 'fa-wrench',
       'General': 'fa-lightbulb'
     };
     return map[area] || 'fa-ticket-alt';

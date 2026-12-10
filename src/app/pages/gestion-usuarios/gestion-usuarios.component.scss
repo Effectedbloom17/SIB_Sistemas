@@ -44,6 +44,16 @@
   }
 }
 
+.badge-mediciones {
+  background-color: #ca8a04 !important;
+  border-color: #ca8a04 !important;
+  color: #fff !important;
+
+  &:hover {
+    background-color: #a16207 !important;
+  }
+}
+
 .badge-innovacion {
   background-color: #7c3aed !important;
   border-color: #7c3aed !important;

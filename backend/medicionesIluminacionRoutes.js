@@ -158,15 +158,16 @@ function registrarRutasMedicionesIluminacion(app, deps) {
                     return res.status(400).json({ success: false, message: 'Archivo de planos requerido' });
                 }
                 const pool = getPool();
-                const planos = await spF25.subirPlanos(pool, req.params.id, req.file);
-                // Persistir referencia sin forzar sync Word completo
+                const { carpetas, ...imagen } = await spF25.subirPlanos(pool, req.params.id, req.file);
+                // Persistir referencia (se suma a la lista) sin forzar sync Word completo
+                const actual = await medicionesService.obtenerReconocimiento(pool, req.params.id);
                 await medicionesService.guardarReconocimiento(
                     pool,
                     req.params.id,
-                    { planos },
+                    { planosLista: [...(actual.planosLista || []), imagen] },
                     usuarioDe(req)
                 );
-                res.json({ success: true, planos });
+                res.json({ success: true, imagen });
             } catch (error) {
                 console.error('[Mediciones Iluminación] subir planos:', error.message);
                 res.status(error.status || 500).json({

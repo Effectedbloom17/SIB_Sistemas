@@ -3097,6 +3097,9 @@ function requireGestorDelegacionesSgc(req, res, next) {
 /** Acceso al módulo Ambiental (SP-F-15 / SP-F-28) */
 const requireAdminOrAmbiental = requireRole('root', 'administrador', 'ambiental');
 
+/** Acceso a Mediciones Ambientales (iluminación SP-F-25/26): admin, ambiental o mediciones */
+const requireAdminOrMediciones = requireRole('root', 'administrador', 'ambiental', 'mediciones');
+
 /** Acceso al módulo Diseño e Innovación — de momento solo root (antes: root/administrador/innovacion) */
 const requireAdminOrInnovacion = requireRole('root');
 /** Agenda de actividades (Control de Proyectos): root + Diseño e Innovación */
@@ -5048,8 +5051,9 @@ async function esDriveIdConocido(driveId) {
             const [rIlu] = await pool.query(
                 `SELECT 1 FROM medicion_iluminacion_reconocimiento
                  WHERE planos_drive_file_id = ?
+                    OR planos_imagenes LIKE ?
                  LIMIT 1`,
-                [driveId]
+                [driveId, `%"${driveId}"%`]
             );
             if (rIlu && rIlu.length > 0) conocido = true;
         } catch (_e) {
@@ -5408,7 +5412,7 @@ app.use(authMiddleware);
 const { registrarRutasMedicionesIluminacion } = require('./medicionesIluminacionRoutes');
 registrarRutasMedicionesIluminacion(app, {
     getPool: () => pool,
-    requireAdminOrAmbiental
+    requireAdminOrAmbiental: requireAdminOrMediciones
 });
 
 const createCorreoRoutes = require('./correoRoutes');
@@ -27502,6 +27506,12 @@ chatSocketIo = initChatSocket(server, {
     try {
         await pool.query(`INSERT INTO roles (nombre_rol, descripcion, permisos) VALUES ('mantenimiento', 'Mantenimiento', '{"mantenimiento": true}')`);
         logDebug('  Migración: rol mantenimiento añadido');
+    } catch (e) { /* rol ya existe, OK */ }
+
+    // Migración: rol mediciones (Mediciones Ambientales · Estudios de Iluminación)
+    try {
+        await pool.query(`INSERT INTO roles (nombre_rol, descripcion, permisos) VALUES ('mediciones', 'Mediciones', '{"mediciones": true}')`);
+        logDebug('  Migración: rol mediciones añadido');
     } catch (e) { /* rol ya existe, OK */ }
 
     // Migración: editores delegados SGC (formatos Capítulos)

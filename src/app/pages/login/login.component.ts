@@ -66,6 +66,8 @@ export class LoginComponent implements OnInit, OnDestroy {
       this.router.navigate(['/sistema-gestion-calidad']);
     } else if (rol === 'ambiental') {
       this.router.navigate(['/ambiental']);
+    } else if (rol === 'mediciones') {
+      this.router.navigate(['/mediciones-ambientales/estudios-iluminacion']);
     } else if (rol === 'control_documental') {
       this.router.navigate(['/historial-cursos']);
     } else if (rol === 'iot') {
@@ -73,6 +75,8 @@ export class LoginComponent implements OnInit, OnDestroy {
       this.router.navigate(['/dashboard']);
     } else if (rol === 'rrhh') {
       this.router.navigate(['/recursos-humanos/colaboradores']);
+    } else if (rol === 'mantenimiento') {
+      this.router.navigate(['/mantenimiento/programa-infraestructura']);
     } else {
       this.router.navigate(['/dashboard']);
     }
