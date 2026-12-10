@@ -27670,6 +27670,7 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
 
   private crearDgF06FormVacio(): DgF06FormData {
     const anios = [
+      this.crearAnioDocDgF06(2027),
       this.crearAnioDocDgF06(2026),
       this.crearAnioDocDgF06(2025)
     ];
@@ -27678,7 +27679,7 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
       fechaRevision: '2025-01-21',
       fechaElaboracion: this.fechaHoyIsoDgF06(),
       anios,
-      anioActivoId: anios[0].id
+      anioActivoId: anios[1].id
     };
   }
 
@@ -27691,6 +27692,43 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
       objetivos: this.crearFilasObjetivosDgF06(anio),
       indicadores: this.crearFilasIndicadoresDgF06(anio)
     };
+  }
+
+  /** 2026 y 2027 para todos; 2025 solo super administrador. */
+  puedeVerAnioDgF06(anio: number): boolean {
+    const y = Number(anio);
+    if (y === 2027 || y === 2026) {
+      return true;
+    }
+    if (y === 2025) {
+      return this.esSuperAdminDgF06;
+    }
+    return false;
+  }
+
+  /** Badge «Actual» = año calendario en curso (México). */
+  esAnioCalendarioDgF06(anio: number): boolean {
+    try {
+      const y = Number(new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Mexico_City',
+        year: 'numeric'
+      }).format(new Date()));
+      return Number(anio) === y;
+    } catch {
+      return Number(anio) === new Date().getFullYear();
+    }
+  }
+
+  /** Destaca el año calendario; si no está en la lista, el primero. */
+  esAnioDestacadoDgF06(anioDoc: DgF06AnioDoc, index: number): boolean {
+    if (!anioDoc) {
+      return false;
+    }
+    if (this.esAnioCalendarioDgF06(anioDoc.anio)) {
+      return true;
+    }
+    const hayCalendario = (this.dgF06AniosVista || []).some((a) => this.esAnioCalendarioDgF06(a.anio));
+    return index === 0 && !hayCalendario;
   }
 
   private crearFilaVaciaDgF06(tipo: DgF06DocTipo, anio: number, no: number): DgF06Fila {
@@ -27760,6 +27798,59 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
   }
 
   private crearFilasObjetivosDgF06(anio: number): DgF06Fila[] {
+    if (anio === 2027) {
+      const seed2027: Array<Omit<DgF06Fila, 'id'>> = [
+        {
+          no: 1,
+          proceso: 'Lograr la satisfacción en el 90% de nuestros clientes encuestados.',
+          acciones: '• Cumplir con los requisitos del cliente, descritos en la cotización o contrato.\n• Aplicar encuestas de satisfacción a nuestros clientes.',
+          recursos: '• Tiempo\n• Humanos\n• Tecnológicos\n• Encuesta de satisfacción',
+          responsable: 'Consultores',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Satisfacción del cliente',
+          operacion: '[Σ%personas que respondieron positivamente de todas las preguntas / No. Preguntas evaluadas]',
+          meta: 'Mayor o igual a 90%',
+          freqMedicion: 'Finalización de cada proyecto (y cada 4 meses para contratos de 1 año)',
+          freqAnalisis: 'Cada 4 meses',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 2,
+          proceso: 'Aumentar el 10% de cotizaciones por trimestre.',
+          acciones: '• Ofrecer servicios de calidad\n• Mantener un buen nivel de satisfacción del cliente.\n• Ofrecer propuestas de valor y soluciones innovadoras.\n• Ofrecer flexibilidad al cliente sobre nuestros servicios.\n• Mantener un equilibrio entre el costo beneficio de nuestros servicios.',
+          recursos: '• Tiempo\n• Humanos\n• Negociación\n• Tecnológicos\n• Recursos de capacitación',
+          responsable: 'Dirección General',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Cierre de cotizaciones',
+          operacion: '[Total de cotizaciones aceptadas / Total de cotizaciones] * 100',
+          meta: 'Mayor o igual a 10% respecto al trimestre anterior.',
+          freqMedicion: 'Mensual',
+          freqAnalisis: 'Mensual',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 3,
+          proceso: 'Mantener la eficacia de la capacitación de nuestro personal por arriba del 90%.',
+          acciones: '',
+          recursos: '',
+          responsable: 'Ejecutivo de administración y talento humano',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Eficacia de la capacitación',
+          operacion: 'Promedio[calificación obtenida por colaborador]',
+          meta: 'Mayor o igual a 9.0',
+          freqMedicion: 'Mensual',
+          freqAnalisis: 'Mensual',
+          activo: true,
+          origenDgF03Indice: null
+        }
+      ];
+      return seed2027.map((fila, idx) => ({
+        ...fila,
+        id: `dg-f06-obj-${anio}-${idx + 1}`
+      }));
+    }
     const seed: Array<Omit<DgF06Fila, 'id'>> = [
       {
         no: 1,
@@ -27815,6 +27906,239 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
   }
 
   private crearFilasIndicadoresDgF06(anio: number): DgF06Fila[] {
+    if (anio === 2027) {
+      const seed2027: Array<Omit<DgF06Fila, 'id'>> = [
+        {
+          no: 1,
+          proceso: 'Ventas',
+          acciones: '• Cumplir con los requisitos del cliente, descritos en la cotización o contrato.\n• Seguimiento al cliente.\n• Comunicación permanente con el cliente.\n• Seguimiento puntual a los proyectos o capacitaciones.',
+          recursos: '• Tiempo\n• Humanos\n• Tecnológicos\n• Formato "Reporte de no conformidades"',
+          responsable: 'Ejecutivo de Sistemas de Gestión y Capacitación',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Quejas del cliente',
+          operacion: 'No aplica',
+          meta: '0 quejas del cliente.',
+          freqMedicion: 'Mensual',
+          freqAnalisis: 'Mensual',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 2,
+          proceso: 'Talento humano',
+          acciones: '• Replicar cursos tomado.\n• Evaluación de los participantes mediante la encuesta de satisfacción de la capacitación.\n• Evaluación con base en la observación.',
+          recursos: 'Instrumento de satisfacción del curso.',
+          responsable: 'Participantes del curso.',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Eficacia de la capacitación',
+          operacion: 'Promedio de los criterios en la evaluación de desempeño.',
+          meta: 'Mayor o igual a 90%',
+          freqMedicion: 'Cada que termine un curso de capacitación',
+          freqAnalisis: 'Cada 4 meses',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 3,
+          proceso: 'Talento humano',
+          acciones: '• Determinar oportunamente las necesidades de capacitación de todo el personal de biznaga.\n• Promover el ejercicio de capacitación en todo el personal de biznaga.\n• Desarrollar e implementar un programa anual de capacitación.',
+          recursos: '• Tiempo\n• Económicos',
+          responsable: 'Gerente de Administración y Talento Humano',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Índice de aprobación de la capacitación',
+          operacion: 'Prom de [Total de capacitaciones aprobadas / Total de capacitaciones por colaborador] * 100',
+          meta: 'Mayor o igual a 90%',
+          freqMedicion: 'Semestral',
+          freqAnalisis: 'Semestral',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 4,
+          proceso: 'Proveeduría externa',
+          acciones: '• Seguimiento a órdenes de compra.\n• Aplicación de evaluación a proveedores después de cada compra.\n• Comunicación clara y específica con el proveedor.',
+          recursos: '• Tiempo\n• Humanos\n• Económicos\n• Formato de evaluación de proveedores',
+          responsable: 'Ejecutivo de Sistemas de Gestión y Capacitación',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Evaluación de proveedores',
+          operacion: 'No aplica',
+          meta: 'Calificación mayor igual a 80%',
+          freqMedicion: 'Mensual',
+          freqAnalisis: 'Mensual',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 5,
+          proceso: 'Capacitación empresarial',
+          acciones: '• Cumplir con los requisitos del cliente, descritos en la cotización o contrato.\n• Seguimiento al cliente.\n• Comunicación permanente con el cliente.\n• Cumplir oportunamente con el plan del curso.\n• Mejorar la competencia de nuestros instructores.\n• Entregar el informe del curso al cliente en los tiempos establecidos.\n• Aplicar cuestionarios de satisfacción.',
+          recursos: '• Tiempo\n• Humanos\n• Recursos de capacitación',
+          responsable: 'Ejecutivo de Sistemas de Gestión y Capacitación',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Satisfacción del curso',
+          operacion: '[Σ%personas que respondieron positivamente de todas las preguntas / No. Preguntas evaluadas]',
+          meta: 'Mayor o igual a 90%',
+          freqMedicion: 'Cada que termine un curso de capacitación',
+          freqAnalisis: 'Cada 4 meses',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 6,
+          proceso: 'Ventas',
+          acciones: '• Ofrecer servicios de calidad\n• Mantener un buen nivel de satisfacción del cliente.\n• Ofrecer propuestas de valor y soluciones innovadoras.\n• Ofrecer flexibilidad al cliente sobre nuestros servicios.\n• Mantener un equilibrio entre el costo beneficio de nuestros servicios.',
+          recursos: '• Tiempo\n• Humanos\n• Negociación\n• Tecnológicos\n• Recursos de capacitación',
+          responsable: 'Dirección General',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Cierre de cotizaciones',
+          operacion: '[Total de cotizaciones aceptadas / Total de cotizaciones] * 100',
+          meta: 'Mayor o igual a 10% respecto al trimestre anterior.',
+          freqMedicion: 'Mensual',
+          freqAnalisis: 'Mensual',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 7,
+          proceso: 'Mantenimiento',
+          acciones: '• Cumplimiento al programa de mantenimiento a la infraestructura.',
+          recursos: '• Económico',
+          responsable: 'Ejecutivo eléctrico y mantenimiento',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Costo de mantenimiento sobre facturación',
+          operacion: '[Costo total de mantenimiento / facturación anual]',
+          meta: 'Menor igual al 10%',
+          freqMedicion: 'Anual',
+          freqAnalisis: 'Anual',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 8,
+          proceso: 'Mantenimiento',
+          acciones: '• Seguimiento y cumplimiento a las observaciones de los recorridos de la comisión SEH.',
+          recursos: 'Norma NOM-019-STPS-2011',
+          responsable: 'Integrantes de la Comisión de SEH.',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Costo de mantenimiento correctivo',
+          operacion: '[Costo del mantenimiento correctivo / Costo total de mantenimiento]',
+          meta: 'Menos igual al 20%',
+          freqMedicion: 'Anual',
+          freqAnalisis: 'Anual',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 9,
+          proceso: "TIC's",
+          acciones: '• Priorizar los tickets enviados y ejecutarlos de acuerdo a esa priorización.',
+          recursos: 'Plataforma SIB',
+          responsable: 'Ejecutivo de TICs',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Tiempo de respuesta a Tickets',
+          operacion: '[Tickets resueltos / Total de tickets mensuales]',
+          meta: 'Mayor o igual a 90% de acuerdo a prioridad.',
+          freqMedicion: 'Mensual',
+          freqAnalisis: 'Mensual',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 10,
+          proceso: 'PIPC',
+          acciones: '• Determinación de requisitos.\n• Revisión de los requisitos antes de la entrega.',
+          recursos: 'Tiempo',
+          responsable: 'Consultor',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Oficios de contestación',
+          operacion: 'NA',
+          meta: '0 Oficios con observaciones de Protección Civil con responsabilidad para Biznaga.',
+          freqMedicion: 'Mensual',
+          freqAnalisis: 'Mensual',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 11,
+          proceso: 'Ambiental',
+          acciones: '• Corroborar los tiempos de ingreso de los documentos a las instancias correspondientes.',
+          recursos: 'Instancia o dependencia',
+          responsable: 'Consultor',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Tramites fuera de tiempo',
+          operacion: 'NA',
+          meta: '0 ingresos de trámites que puedan ocasionar multa al cliente.',
+          freqMedicion: 'Mensual',
+          freqAnalisis: 'Mensual',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 12,
+          proceso: 'Consultoría estratégica',
+          acciones: '• Reuniones de seguimiento.\n• Elaboración de minutas o reportes.\n• Coordinación con representante del cliente.',
+          recursos: 'Minutas, reportes, listas de asistencia.',
+          responsable: 'Consultor',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Encuesta de satisfacción del cliente por servicio.',
+          operacion: '[Σ%personas que respondieron positivamente de todas las preguntas / No. Preguntas evaluadas]',
+          meta: 'Cumplimiento al 100%',
+          freqMedicion: 'Al finalizar cada proyecto',
+          freqAnalisis: 'Semestral',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 13,
+          proceso: 'PIPC, ambiental',
+          acciones: '• Revisión de los requisitos de la carpeta dos días antes de la entrega.\n• Vo. Bo. de Dirección General.',
+          recursos: 'Requisitos PIPC.',
+          responsable: 'Consultores de seguridad',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Entrega de resolutivos.',
+          operacion: 'NA',
+          meta: '10 días hábiles para la entrega al cliente, a partir de que nos entregan el resolutivo.',
+          freqMedicion: 'Mensual',
+          freqAnalisis: 'Mensual',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 14,
+          proceso: 'Salud Ocupacional',
+          acciones: '• Aplicar encuesta de satisfacción al término del proyecto.',
+          recursos: 'Encuesta de satisfacción del cliente',
+          responsable: 'Médico',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Encuesta de satisfacción del cliente por servicio.',
+          operacion: '[Σ%personas que respondieron positivamente de todas las preguntas / No. Preguntas evaluadas]',
+          meta: 'Mayor o igual a 90%',
+          freqMedicion: 'Finalización de cada proyecto (y cada 4 meses para contratos de 1 año)',
+          freqAnalisis: 'Cada 4 meses',
+          activo: true,
+          origenDgF03Indice: null
+        },
+        {
+          no: 15,
+          proceso: 'Capacitación empresarial',
+          acciones: '• Finalizar el curso programado en máximo 3 días hábiles después de la capacitación.',
+          recursos: 'Plataforma SIB',
+          responsable: 'Sergio Guzmán',
+          fechaCompromiso: 'Diciembre de 2027',
+          indicador: 'Tiempo de entrega de constancias',
+          operacion: '[Constancias entregadas dentro de los 10 días hábiles después de generarse / Total de cursos programados]',
+          meta: 'Mayor igual a 90% de las constancias se entregaron en tiempo.',
+          freqMedicion: 'Mensual',
+          freqAnalisis: 'Mensual',
+          activo: true,
+          origenDgF03Indice: null
+        }
+      ];
+      return seed2027.map((fila, idx) => ({
+        ...fila,
+        id: `dg-f06-ind-${anio}-${idx + 1}`
+      }));
+    }
     const seed: Array<Omit<DgF06Fila, 'id'>> = [
       {
         no: 1,
@@ -27961,16 +28285,8 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
 
   private refrescarAniosDgF06(): void {
     const q = this.dgF06Busqueda.trim().toLowerCase();
-    /** 2026 para todos; 2025 solo super administrador. */
     const lista = (this.dgF06Form?.anios || []).filter((a) => {
-      const anio = Number(a.anio);
-      if (anio === 2026) {
-        // ok
-      } else if (anio === 2025) {
-        if (!this.esSuperAdminDgF06) {
-          return false;
-        }
-      } else {
+      if (!this.puedeVerAnioDgF06(Number(a.anio))) {
         return false;
       }
       if (!q) {
@@ -27996,7 +28312,7 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
     if (!anioDoc) {
       return;
     }
-    if (Number(anioDoc.anio) === 2025 && !this.esSuperAdminDgF06) {
+    if (!this.puedeVerAnioDgF06(Number(anioDoc.anio))) {
       return;
     }
     this.dgF06AnioActivo = anioDoc;
@@ -28089,11 +28405,7 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
 
   totalFilasDgF06(tipo: DgF06DocTipo): number {
     return (this.dgF06Form?.anios || [])
-      .filter((a) => {
-        if (a.anio === 2026) return true;
-        if (a.anio === 2025) return this.esSuperAdminDgF06;
-        return false;
-      })
+      .filter((a) => this.puedeVerAnioDgF06(Number(a.anio)))
       .reduce((acc, a) => acc + this.conteoFilasActivasDgF06(a[tipo]), 0);
   }
 
@@ -28195,8 +28507,7 @@ export class SgcPlantillaPreviewComponent implements OnInit, OnDestroy {
   private sincronizarAnioActivoDgF06(activoId: string | null, vista: 'archivero' | 'documento'): void {
     const anios = this.dgF06Form.anios || [];
     const encontrado = activoId ? anios.find((a) => a.id === activoId) || null : null;
-    const permitido = !!encontrado
-      && !(Number(encontrado.anio) === 2025 && !this.esSuperAdminDgF06);
+    const permitido = !!encontrado && this.puedeVerAnioDgF06(Number(encontrado.anio));
     if (vista === 'documento' && permitido) {
       this.dgF06AnioActivo = encontrado;
       this.dgF06Form.anioActivoId = encontrado.id;

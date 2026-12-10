@@ -15307,7 +15307,8 @@
 
                       <!-- Filas de campos: etiqueta a la izquierda, celdas alineadas por columna -->
                       <div class="dg-f-06-matrix__row"
-                        *ngFor="let campo of dgF06CamposMatriz">
+                        *ngFor="let campo of dgF06CamposMatriz"
+                        [class.dg-f-06-matrix__row--indicador]="campo.key === 'indicador'">
                         <div class="dg-f-06-matrix__rail">
                           <span class="dg-f-06-matrix__rail-label">{{ campo.label }}</span>
                         </div>
@@ -15378,7 +15379,7 @@
                         <div class="dg-f-06-years">
                           <button type="button" class="dg-f-06-year-card"
                             *ngFor="let anioDoc of dgF06AniosVista; trackBy: trackByDgF06Anio; let i = index"
-                            [class.dg-f-06-year-card--featured]="i === 0"
+                            [class.dg-f-06-year-card--featured]="esAnioDestacadoDgF06(anioDoc, i)"
                             (click)="abrirAnioDgF06(anioDoc)">
                             <span class="dg-f-06-year-card__icon" aria-hidden="true">
                               <i class="fas fa-tachometer-alt"></i>
@@ -15386,7 +15387,7 @@
                             <span class="dg-f-06-year-card__body">
                               <span class="dg-f-06-year-card__meta">
                                 <span class="dg-f-06-year-card__kicker">Cuadro de mando</span>
-                                <span class="dg-f-06-year-card__badge" *ngIf="i === 0">Actual</span>
+                                <span class="dg-f-06-year-card__badge" *ngIf="esAnioCalendarioDgF06(anioDoc.anio)">Actual</span>
                               </span>
                               <span class="dg-f-06-year-card__stats">
                                 <span class="dg-f-06-year-card__stat dg-f-06-year-card__stat--obj">

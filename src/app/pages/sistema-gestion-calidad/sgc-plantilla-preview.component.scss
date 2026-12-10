@@ -10512,12 +10512,61 @@ $dg06-act-col: 4.4rem;
     border-bottom: 2px solid var(--dg06-accent-line);
   }
 
-  &:not(.dg-f-06-matrix__row--objetivos):nth-child(odd) {
+  &:not(.dg-f-06-matrix__row--objetivos):not(.dg-f-06-matrix__row--indicador):nth-child(odd) {
     background: var(--dg06-row-alt);
   }
 
-  &:not(.dg-f-06-matrix__row--objetivos):hover {
+  &:not(.dg-f-06-matrix__row--objetivos):not(.dg-f-06-matrix__row--indicador):hover {
     background: color-mix(in srgb, var(--dg06-accent) 6%, #fff);
+  }
+
+  // Fila clave: Indicador (más visible que el resto de campos)
+  // Estilo casual: resaltado tipo marcador (amarillo suave), sin bordes oscuros.
+  &--indicador {
+    background: #fff6cc;
+    border-top: 1px solid #f3e08a;
+    border-bottom: 1px solid #f3e08a;
+
+    &:hover {
+      background: #fff2b8;
+    }
+
+    .dg-f-06-matrix__rail {
+      background: #ffeea0;
+    }
+
+    .dg-f-06-matrix__rail-label {
+      font-size: 0.74rem;
+      font-weight: 800;
+      color: #7a5a00;
+
+      &::before {
+        background: #e6b800;
+        opacity: 1;
+      }
+    }
+
+    // Texto centrado verticalmente: el textarea se ajusta a su contenido
+    // y el contenedor lo centra dentro de la fila.
+    .dg-f-06-cell-tile {
+      display: flex;
+      align-items: center;
+      background: transparent;
+    }
+
+    .dg-f-06-cell {
+      field-sizing: content;
+      height: auto !important;
+      min-height: 2.6rem !important;
+      padding: 0.75rem 0.75rem !important;
+      overflow: hidden;
+      resize: none !important;
+      font-size: 0.82rem !important;
+      font-weight: 400;
+      line-height: 1.4;
+      color: #3d2e00 !important;
+      background: transparent !important;
+    }
   }
 }
 

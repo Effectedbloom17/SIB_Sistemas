@@ -113,7 +113,269 @@ function formatearDatetimeMysqlMexico(valor) {
 
 /* ───────────────────────────── Seed por defecto ───────────────────────────── */
 
+/** Cuadro de mando 2027 (DG-F-06): objetivos e indicadores del Excel corporativo. */
+const ANIO_CUADRO_2027 = 2027;
+
+function crearFilasObjetivos2027() {
+    const seed = [
+        {
+            no: 1,
+            proceso: 'Lograr la satisfacción en el 90% de nuestros clientes encuestados.',
+            acciones: '• Cumplir con los requisitos del cliente, descritos en la cotización o contrato.\n• Aplicar encuestas de satisfacción a nuestros clientes.',
+            recursos: '• Tiempo\n• Humanos\n• Tecnológicos\n• Encuesta de satisfacción',
+            responsable: 'Consultores',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Satisfacción del cliente',
+            operacion: '[Σ%personas que respondieron positivamente de todas las preguntas / No. Preguntas evaluadas]',
+            meta: 'Mayor o igual a 90%',
+            freqMedicion: 'Finalización de cada proyecto (y cada 4 meses para contratos de 1 año)',
+            freqAnalisis: 'Cada 4 meses'
+        },
+        {
+            no: 2,
+            proceso: 'Aumentar el 10% de cotizaciones por trimestre.',
+            acciones: '• Ofrecer servicios de calidad\n• Mantener un buen nivel de satisfacción del cliente.\n• Ofrecer propuestas de valor y soluciones innovadoras.\n• Ofrecer flexibilidad al cliente sobre nuestros servicios.\n• Mantener un equilibrio entre el costo beneficio de nuestros servicios.',
+            recursos: '• Tiempo\n• Humanos\n• Negociación\n• Tecnológicos\n• Recursos de capacitación',
+            responsable: 'Dirección General',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Cierre de cotizaciones',
+            operacion: '[Total de cotizaciones aceptadas / Total de cotizaciones] * 100',
+            meta: 'Mayor o igual a 10% respecto al trimestre anterior.',
+            freqMedicion: 'Mensual',
+            freqAnalisis: 'Mensual'
+        },
+        {
+            no: 3,
+            proceso: 'Mantener la eficacia de la capacitación de nuestro personal por arriba del 90%.',
+            acciones: '',
+            recursos: '',
+            responsable: 'Ejecutivo de administración y talento humano',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Eficacia de la capacitación',
+            operacion: 'Promedio[calificación obtenida por colaborador]',
+            meta: 'Mayor o igual a 9.0',
+            freqMedicion: 'Mensual',
+            freqAnalisis: 'Mensual'
+        }
+    ];
+    return seed.map((fila, idx) => ({
+        ...fila,
+        id: `dg-f06-obj-${ANIO_CUADRO_2027}-${idx + 1}`,
+        activo: true,
+        origenDgF03Indice: null
+    }));
+}
+
+function crearFilasIndicadores2027() {
+    const seed = [
+        {
+            no: 1,
+            proceso: 'Ventas',
+            acciones: '• Cumplir con los requisitos del cliente, descritos en la cotización o contrato.\n• Seguimiento al cliente.\n• Comunicación permanente con el cliente.\n• Seguimiento puntual a los proyectos o capacitaciones.',
+            recursos: '• Tiempo\n• Humanos\n• Tecnológicos\n• Formato "Reporte de no conformidades"',
+            responsable: 'Ejecutivo de Sistemas de Gestión y Capacitación',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Quejas del cliente',
+            operacion: 'No aplica',
+            meta: '0 quejas del cliente.',
+            freqMedicion: 'Mensual',
+            freqAnalisis: 'Mensual'
+        },
+        {
+            no: 2,
+            proceso: 'Talento humano',
+            acciones: '• Replicar cursos tomado.\n• Evaluación de los participantes mediante la encuesta de satisfacción de la capacitación.\n• Evaluación con base en la observación.',
+            recursos: 'Instrumento de satisfacción del curso.',
+            responsable: 'Participantes del curso.',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Eficacia de la capacitación',
+            operacion: 'Promedio de los criterios en la evaluación de desempeño.',
+            meta: 'Mayor o igual a 90%',
+            freqMedicion: 'Cada que termine un curso de capacitación',
+            freqAnalisis: 'Cada 4 meses'
+        },
+        {
+            no: 3,
+            proceso: 'Talento humano',
+            acciones: '• Determinar oportunamente las necesidades de capacitación de todo el personal de biznaga.\n• Promover el ejercicio de capacitación en todo el personal de biznaga.\n• Desarrollar e implementar un programa anual de capacitación.',
+            recursos: '• Tiempo\n• Económicos',
+            responsable: 'Gerente de Administración y Talento Humano',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Índice de aprobación de la capacitación',
+            operacion: 'Prom de [Total de capacitaciones aprobadas / Total de capacitaciones por colaborador] * 100',
+            meta: 'Mayor o igual a 90%',
+            freqMedicion: 'Semestral',
+            freqAnalisis: 'Semestral'
+        },
+        {
+            no: 4,
+            proceso: 'Proveeduría externa',
+            acciones: '• Seguimiento a órdenes de compra.\n• Aplicación de evaluación a proveedores después de cada compra.\n• Comunicación clara y específica con el proveedor.',
+            recursos: '• Tiempo\n• Humanos\n• Económicos\n• Formato de evaluación de proveedores',
+            responsable: 'Ejecutivo de Sistemas de Gestión y Capacitación',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Evaluación de proveedores',
+            operacion: 'No aplica',
+            meta: 'Calificación mayor igual a 80%',
+            freqMedicion: 'Mensual',
+            freqAnalisis: 'Mensual'
+        },
+        {
+            no: 5,
+            proceso: 'Capacitación empresarial',
+            acciones: '• Cumplir con los requisitos del cliente, descritos en la cotización o contrato.\n• Seguimiento al cliente.\n• Comunicación permanente con el cliente.\n• Cumplir oportunamente con el plan del curso.\n• Mejorar la competencia de nuestros instructores.\n• Entregar el informe del curso al cliente en los tiempos establecidos.\n• Aplicar cuestionarios de satisfacción.',
+            recursos: '• Tiempo\n• Humanos\n• Recursos de capacitación',
+            responsable: 'Ejecutivo de Sistemas de Gestión y Capacitación',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Satisfacción del curso',
+            operacion: '[Σ%personas que respondieron positivamente de todas las preguntas / No. Preguntas evaluadas]',
+            meta: 'Mayor o igual a 90%',
+            freqMedicion: 'Cada que termine un curso de capacitación',
+            freqAnalisis: 'Cada 4 meses'
+        },
+        {
+            no: 6,
+            proceso: 'Ventas',
+            acciones: '• Ofrecer servicios de calidad\n• Mantener un buen nivel de satisfacción del cliente.\n• Ofrecer propuestas de valor y soluciones innovadoras.\n• Ofrecer flexibilidad al cliente sobre nuestros servicios.\n• Mantener un equilibrio entre el costo beneficio de nuestros servicios.',
+            recursos: '• Tiempo\n• Humanos\n• Negociación\n• Tecnológicos\n• Recursos de capacitación',
+            responsable: 'Dirección General',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Cierre de cotizaciones',
+            operacion: '[Total de cotizaciones aceptadas / Total de cotizaciones] * 100',
+            meta: 'Mayor o igual a 10% respecto al trimestre anterior.',
+            freqMedicion: 'Mensual',
+            freqAnalisis: 'Mensual'
+        },
+        {
+            no: 7,
+            proceso: 'Mantenimiento',
+            acciones: '• Cumplimiento al programa de mantenimiento a la infraestructura.',
+            recursos: '• Económico',
+            responsable: 'Ejecutivo eléctrico y mantenimiento',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Costo de mantenimiento sobre facturación',
+            operacion: '[Costo total de mantenimiento / facturación anual]',
+            meta: 'Menor igual al 10%',
+            freqMedicion: 'Anual',
+            freqAnalisis: 'Anual'
+        },
+        {
+            no: 8,
+            proceso: 'Mantenimiento',
+            acciones: '• Seguimiento y cumplimiento a las observaciones de los recorridos de la comisión SEH.',
+            recursos: 'Norma NOM-019-STPS-2011',
+            responsable: 'Integrantes de la Comisión de SEH.',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Costo de mantenimiento correctivo',
+            operacion: '[Costo del mantenimiento correctivo / Costo total de mantenimiento]',
+            meta: 'Menos igual al 20%',
+            freqMedicion: 'Anual',
+            freqAnalisis: 'Anual'
+        },
+        {
+            no: 9,
+            proceso: "TIC's",
+            acciones: '• Priorizar los tickets enviados y ejecutarlos de acuerdo a esa priorización.',
+            recursos: 'Plataforma SIB',
+            responsable: 'Ejecutivo de TICs',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Tiempo de respuesta a Tickets',
+            operacion: '[Tickets resueltos / Total de tickets mensuales]',
+            meta: 'Mayor o igual a 90% de acuerdo a prioridad.',
+            freqMedicion: 'Mensual',
+            freqAnalisis: 'Mensual'
+        },
+        {
+            no: 10,
+            proceso: 'PIPC',
+            acciones: '• Determinación de requisitos.\n• Revisión de los requisitos antes de la entrega.',
+            recursos: 'Tiempo',
+            responsable: 'Consultor',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Oficios de contestación',
+            operacion: 'NA',
+            meta: '0 Oficios con observaciones de Protección Civil con responsabilidad para Biznaga.',
+            freqMedicion: 'Mensual',
+            freqAnalisis: 'Mensual'
+        },
+        {
+            no: 11,
+            proceso: 'Ambiental',
+            acciones: '• Corroborar los tiempos de ingreso de los documentos a las instancias correspondientes.',
+            recursos: 'Instancia o dependencia',
+            responsable: 'Consultor',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Tramites fuera de tiempo',
+            operacion: 'NA',
+            meta: '0 ingresos de trámites que puedan ocasionar multa al cliente.',
+            freqMedicion: 'Mensual',
+            freqAnalisis: 'Mensual'
+        },
+        {
+            no: 12,
+            proceso: 'Consultoría estratégica',
+            acciones: '• Reuniones de seguimiento.\n• Elaboración de minutas o reportes.\n• Coordinación con representante del cliente.',
+            recursos: 'Minutas, reportes, listas de asistencia.',
+            responsable: 'Consultor',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Encuesta de satisfacción del cliente por servicio.',
+            operacion: '[Σ%personas que respondieron positivamente de todas las preguntas / No. Preguntas evaluadas]',
+            meta: 'Cumplimiento al 100%',
+            freqMedicion: 'Al finalizar cada proyecto',
+            freqAnalisis: 'Semestral'
+        },
+        {
+            no: 13,
+            proceso: 'PIPC, ambiental',
+            acciones: '• Revisión de los requisitos de la carpeta dos días antes de la entrega.\n• Vo. Bo. de Dirección General.',
+            recursos: 'Requisitos PIPC.',
+            responsable: 'Consultores de seguridad',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Entrega de resolutivos.',
+            operacion: 'NA',
+            meta: '10 días hábiles para la entrega al cliente, a partir de que nos entregan el resolutivo.',
+            freqMedicion: 'Mensual',
+            freqAnalisis: 'Mensual'
+        },
+        {
+            no: 14,
+            proceso: 'Salud Ocupacional',
+            acciones: '• Aplicar encuesta de satisfacción al término del proyecto.',
+            recursos: 'Encuesta de satisfacción del cliente',
+            responsable: 'Médico',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Encuesta de satisfacción del cliente por servicio.',
+            operacion: '[Σ%personas que respondieron positivamente de todas las preguntas / No. Preguntas evaluadas]',
+            meta: 'Mayor o igual a 90%',
+            freqMedicion: 'Finalización de cada proyecto (y cada 4 meses para contratos de 1 año)',
+            freqAnalisis: 'Cada 4 meses'
+        },
+        {
+            no: 15,
+            proceso: 'Capacitación empresarial',
+            acciones: '• Finalizar el curso programado en máximo 3 días hábiles después de la capacitación.',
+            recursos: 'Plataforma SIB',
+            responsable: 'Sergio Guzmán',
+            fechaCompromiso: 'Diciembre de 2027',
+            indicador: 'Tiempo de entrega de constancias',
+            operacion: '[Constancias entregadas dentro de los 10 días hábiles después de generarse / Total de cursos programados]',
+            meta: 'Mayor igual a 90% de las constancias se entregaron en tiempo.',
+            freqMedicion: 'Mensual',
+            freqAnalisis: 'Mensual'
+        }
+    ];
+    return seed.map((fila, idx) => ({
+        ...fila,
+        id: `dg-f06-ind-${ANIO_CUADRO_2027}-${idx + 1}`,
+        activo: true,
+        origenDgF03Indice: null
+    }));
+}
+
 function crearFilasObjetivosSeed(anio) {
+    if (Number(anio) === ANIO_CUADRO_2027) {
+        return crearFilasObjetivos2027();
+    }
     const seed = [
         {
             no: 1,
@@ -159,6 +421,9 @@ function crearFilasObjetivosSeed(anio) {
 }
 
 function crearFilasIndicadoresSeed(anio) {
+    if (Number(anio) === ANIO_CUADRO_2027) {
+        return crearFilasIndicadores2027();
+    }
     const seed = [
         {
             no: 1,
@@ -239,14 +504,33 @@ function crearAnioSeed(anio) {
     };
 }
 
-/** Seed: año actual + año anterior (año actual activo). */
+/**
+ * Inserta el cuadro 2027 en memoria si aún no existe.
+ * No persiste ni escribe Drive: eso ocurre al Guardar (revisión en desarrollo).
+ */
+function asegurarAnioCuadro2027(datos) {
+    const meta = sanitizarDatos(datos);
+    if (meta.anios.some((a) => Number(a.anio) === ANIO_CUADRO_2027)) {
+        return { datos: meta, cambiado: false };
+    }
+    const anios = [...meta.anios, crearAnioSeed(ANIO_CUADRO_2027)]
+        .sort((a, b) => a.anio - b.anio);
+    return { datos: sanitizarDatos({ ...meta, anios }), cambiado: true };
+}
+
+/** Seed: año anterior + actual + 2027 (si aún no está). */
 function crearDatosDefecto() {
     const actual = anioActualMexico();
-    const anios = [crearAnioSeed(actual - 1), crearAnioSeed(actual)];
+    const porAnio = new Map();
+    [actual - 1, actual, ANIO_CUADRO_2027].forEach((y) => {
+        if (!porAnio.has(y)) porAnio.set(y, crearAnioSeed(y));
+    });
+    const anios = [...porAnio.values()].sort((a, b) => a.anio - b.anio);
+    const activo = anios.find((a) => a.anio === actual) || anios[anios.length - 1];
     return sanitizarDatos({
         ...DATOS_DEFECTO_META,
         anios,
-        anioActivoId: anios[1].id
+        anioActivoId: activo?.id || null
     });
 }
 
@@ -1332,7 +1616,13 @@ async function cargarFormato(pool) {
         registro = await obtenerRegistroDb(pool);
     }
 
-    const datos = datosDb && datosDb.anios.length ? datosDb : crearDatosDefecto();
+    let datos = datosDb && datosDb.anios.length ? datosDb : crearDatosDefecto();
+    // Cuadro 2027 en respuesta (sin persistir hasta Guardar).
+    try {
+        datos = asegurarAnioCuadro2027(datos).datos;
+    } catch (err) {
+        console.warn('[DG-F-06] Asegurar cuadro 2027 en carga:', err.message);
+    }
 
     if (driveFileId) {
         archivoDrive = await driveService.obtenerInfoArchivo(driveFileId).catch(() => ({ id: driveFileId }));
@@ -1510,8 +1800,10 @@ async function sincronizarDesdeDrive(pool) {
     });
 
     const registroFinal = await obtenerRegistroDb(pool);
-    return construirRespuesta(registroFinal, datosDrive, archivoDriveInfo, {
-        hojaEditor: resolverNombreHojaAnioActivo(datosDrive)
+    // Cuadro 2027 siempre visible en la respuesta (no toca 2026 ni persiste hasta Guardar).
+    const datosRespuesta = asegurarAnioCuadro2027(datosDrive).datos;
+    return construirRespuesta(registroFinal, datosRespuesta, archivoDriveInfo, {
+        hojaEditor: resolverNombreHojaAnioActivo(datosRespuesta)
     });
 }
 
